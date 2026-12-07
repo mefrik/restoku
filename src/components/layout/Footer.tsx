@@ -1,4 +1,4 @@
-import { Box, Container, Typography } from "@mui/material";
+﻿import { Box, Container, Typography } from "@mui/material";
 
 import RestaurantRoundedIcon from "@mui/icons-material/RestaurantRounded";
 
@@ -81,7 +81,7 @@ const Footer = () => {
           }}
         >
           <Typography variant="caption" sx={{ color: "#94A3B8" }}>
-            © {new Date().getFullYear()} Restoku. All rights reserved.
+            Â© {new Date().getFullYear()} Restoku. All rights reserved.
           </Typography>
         </Box>
       </Container>
@@ -90,3 +90,4 @@ const Footer = () => {
 };
 
 export default Footer;
+

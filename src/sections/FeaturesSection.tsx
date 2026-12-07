@@ -1,4 +1,4 @@
-import { Box, Card, CardContent, Container, Typography } from "@mui/material";
+﻿import { Box, Card, CardContent, Container, Typography } from "@mui/material";
 
 import PointOfSaleRoundedIcon from "@mui/icons-material/PointOfSaleRounded";
 import QrCode2RoundedIcon from "@mui/icons-material/QrCode2Rounded";
@@ -148,3 +148,4 @@ const FeaturesSection = () => {
 };
 
 export default FeaturesSection;
+

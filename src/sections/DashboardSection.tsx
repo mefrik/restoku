@@ -1,4 +1,4 @@
-import { Box, Container, Paper, Typography } from "@mui/material";
+﻿import { Box, Container, Paper, Typography } from "@mui/material";
 import {
   Table,
   TableBody,
@@ -570,3 +570,4 @@ const DashboardSection = () => {
 };
 
 export default DashboardSection;
+

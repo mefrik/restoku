@@ -1,0 +1,146 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Alert, Avatar, Box, Button, Card, CardContent, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, InputAdornment, Stack, Switch, TextField, Typography } from "@mui/material";
+import AddRoundedIcon from "@mui/icons-material/AddRounded";
+import ContentCopyRoundedIcon from "@mui/icons-material/ContentCopyRounded";
+import EditRoundedIcon from "@mui/icons-material/EditRounded";
+import OpenInNewRoundedIcon from "@mui/icons-material/OpenInNewRounded";
+import PeopleAltRoundedIcon from "@mui/icons-material/PeopleAltRounded";
+import PrintRoundedIcon from "@mui/icons-material/PrintRounded";
+import QrCode2RoundedIcon from "@mui/icons-material/QrCode2Rounded";
+import SearchRoundedIcon from "@mui/icons-material/SearchRounded";
+import TableRestaurantRoundedIcon from "@mui/icons-material/TableRestaurantRounded";
+import { QRCodeSVG } from "qrcode.react";
+import { supabase } from "../../lib/supabase";
+
+type DiningTable = { id: string; table_name: string; area_name: string | null; capacity: number; qr_enabled: boolean; is_active: boolean };
+type TableOrder = { table_id: string };
+type TableForm = { name: string; area: string; capacity: string };
+type Notice = { text: string; severity: "success" | "error" | "warning" };
+
+const RestaurantTables = ({ restaurantId }: { restaurantId: string }) => {
+  const [tables, setTables] = useState<DiningTable[]>([]);
+  const [activeOrderCounts, setActiveOrderCounts] = useState<Record<string, number>>({});
+  const [requireTable, setRequireTable] = useState(false);
+  const [allowQr, setAllowQr] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [savingTable, setSavingTable] = useState(false);
+  const [search, setSearch] = useState("");
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingTable, setEditingTable] = useState<DiningTable | null>(null);
+  const [form, setForm] = useState<TableForm>({ name: "", area: "", capacity: "2" });
+  const [qrTable, setQrTable] = useState<{ name: string; link: string } | null>(null);
+  const [qrLoadingId, setQrLoadingId] = useState("");
+  const [copied, setCopied] = useState(false);
+  const qrRef = useRef<HTMLDivElement>(null);
+
+  const load = async (showLoading = false) => {
+    if (showLoading) setLoading(true);
+    const [tablesResult, settingsResult, ordersResult] = await Promise.all([
+      supabase.from("restaurant_tables").select("id, table_name, area_name, capacity, qr_enabled, is_active").eq("restaurant_id", restaurantId).order("sort_order").order("table_name"),
+      supabase.from("restaurant_settings").select("require_table_for_dine_in, allow_qr_ordering").eq("restaurant_id", restaurantId).maybeSingle(),
+      supabase.rpc("list_active_dining_table_occupancy", { p_restaurant_id: restaurantId }),
+    ]);
+    const error = tablesResult.error ?? settingsResult.error ?? ordersResult.error;
+    if (error) setNotice({ text: error.message, severity: "error" });
+    if (!tablesResult.error) setTables(tablesResult.data ?? []);
+    if (!settingsResult.error && settingsResult.data) {
+      setRequireTable(Boolean(settingsResult.data.require_table_for_dine_in));
+      setAllowQr(Boolean(settingsResult.data.allow_qr_ordering));
+    }
+    if (!ordersResult.error) {
+      const counts: Record<string, number> = {};
+      (ordersResult.data ?? []).forEach((order: TableOrder) => { if (order.table_id) counts[order.table_id] = (counts[order.table_id] ?? 0) + 1; });
+      setActiveOrderCounts(counts);
+    }
+    setLoading(false);
+  };
+
+  useEffect(() => {
+    void load(true);
+    const channel = supabase.channel(`table-orders-${restaurantId}`).on("postgres_changes", { event: "*", schema: "public", table: "orders", filter: `restaurant_id=eq.${restaurantId}` }, () => { void load(); }).subscribe();
+    return () => { void supabase.removeChannel(channel); };
+  }, [restaurantId]);
+
+  const visibleTables = useMemo(() => {
+    const term = search.trim().toLocaleLowerCase("id-ID");
+    return tables.filter((table) => !term || `${table.table_name} ${table.area_name ?? ""}`.toLocaleLowerCase("id-ID").includes(term));
+  }, [tables, search]);
+  const occupiedCount = tables.filter((table) => (activeOrderCounts[table.id] ?? 0) > 0).length;
+
+  const savePolicy = async (field: "require_table_for_dine_in" | "allow_qr_ordering", value: boolean) => {
+    setSavingSettings(true);
+    const { error } = await supabase.from("restaurant_settings").update({ [field]: value }).eq("restaurant_id", restaurantId);
+    if (error) setNotice({ text: error.message, severity: "error" });
+    else {
+      if (field === "require_table_for_dine_in") setRequireTable(value); else setAllowQr(value);
+      setNotice({ text: "Pengaturan meja berhasil disimpan.", severity: "success" });
+    }
+    setSavingSettings(false);
+  };
+
+  const openCreate = () => { setEditingTable(null); setForm({ name: "", area: "", capacity: "2" }); setFormOpen(true); };
+  const openEdit = (table: DiningTable) => { setEditingTable(table); setForm({ name: table.table_name, area: table.area_name ?? "", capacity: String(table.capacity) }); setFormOpen(true); };
+  const saveTable = async () => {
+    if (!form.name.trim()) return;
+    setSavingTable(true);
+    const values = { table_name: form.name.trim(), area_name: form.area.trim() || null, capacity: Math.max(1, Number(form.capacity) || 1) };
+    const result = editingTable
+      ? await supabase.from("restaurant_tables").update(values).eq("id", editingTable.id).eq("restaurant_id", restaurantId)
+      : await supabase.from("restaurant_tables").insert({ ...values, restaurant_id: restaurantId, sort_order: tables.length, is_active: true, qr_enabled: false });
+    if (result.error) setNotice({ text: result.error.message, severity: "error" });
+    else { setNotice({ text: editingTable ? "Meja berhasil diperbarui." : "Meja berhasil ditambahkan.", severity: "success" }); setFormOpen(false); await load(); }
+    setSavingTable(false);
+  };
+  const toggleTable = async (table: DiningTable, patch: Partial<Pick<DiningTable, "is_active" | "qr_enabled">>) => {
+    const { error } = await supabase.from("restaurant_tables").update(patch).eq("id", table.id).eq("restaurant_id", restaurantId);
+    if (error) setNotice({ text: error.message, severity: "error" }); else await load();
+  };
+
+  const createQr = async (table: DiningTable) => {
+    if (!allowQr || !table.is_active || !table.qr_enabled) return;
+    setQrLoadingId(table.id);
+    const { data, error } = await supabase.rpc("create_qr_ordering_session", { p_restaurant_id: restaurantId, p_table_id: table.id, p_expires_at: null });
+    const result = data as { token?: string } | null;
+    if (error || !result?.token) setNotice({ text: error?.message ?? "QR meja gagal dibuat.", severity: "error" });
+    else {
+      setQrTable({ name: table.table_name, link: `${window.location.origin}/order?token=${encodeURIComponent(result.token)}` });
+      setCopied(false);
+    }
+    setQrLoadingId("");
+  };
+  const openLandingPage = () => { if (qrTable) window.open(qrTable.link, "_blank", "noopener,noreferrer"); };
+  const printQr = () => {
+    const svg = qrRef.current?.querySelector("svg")?.outerHTML;
+    const popup = window.open("", "_blank", "width=440,height=620");
+    if (!svg || !popup || !qrTable) { setNotice({ text: "Jendela cetak terblokir. Izinkan pop-up lalu coba lagi.", severity: "warning" }); return; }
+    const safeName = qrTable.name.replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[char] ?? char));
+    const safeLink = qrTable.link.replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[char] ?? char));
+    popup.document.write(`<!doctype html><html><head><title>QR Meja ${safeName}</title><meta name="viewport" content="width=device-width, initial-scale=1"><style>body{font:16px Arial,sans-serif;text-align:center;color:#25211e;padding:28px}.sheet{max-width:340px;margin:auto;border:1px solid #ddd;border-radius:20px;padding:24px}.sheet svg{width:240px;height:240px}.name{font-size:26px;font-weight:700;margin:14px 0 6px}.hint{color:#62584e;margin:0 0 16px}.link{font-size:10px;overflow-wrap:anywhere;color:#555}</style></head><body><main class="sheet">${svg}<div class="name">Meja ${safeName}</div><p class="hint">Pindai untuk melihat menu dan memesan</p><div class="link">${safeLink}</div></main><script>window.onload=()=>{window.focus();window.print()}</script></body></html>`);
+    popup.document.close();
+  };
+
+  if (loading) return <Box sx={{ py: 10, display: "grid", placeItems: "center" }}><CircularProgress sx={{ color: "#a64b0b" }} /></Box>;
+  return <Box>
+    {notice && <Alert severity={notice.severity} onClose={() => setNotice(null)} sx={{ mb: 2, borderRadius: 2.5 }}>{notice.text}</Alert>}
+    <Card elevation={0} sx={{ mb: 2.25, border: "1px solid #eee7df", borderRadius: 3, background: "linear-gradient(115deg,#fffaf3 0%,#f4e4d2 100%)" }}><CardContent sx={{ px: { xs: 1.75, sm: 2.25 }, py: { xs: 1.75, sm: 2 }, "&:last-child": { pb: { xs: 1.75, sm: 2 } } }}><Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} sx={{ alignItems: { xs: "stretch", sm: "center" }, justifyContent: "space-between" }}><Box><Stack direction="row" spacing={1.2} sx={{ alignItems: "center" }}><Avatar sx={{ bgcolor: "#f8e8d7", color: "#a64b0b" }}><TableRestaurantRoundedIcon /></Avatar><Box><Typography variant="h6" sx={{ fontWeight: 900, color: "#302922" }}>Meja restoran</Typography><Typography variant="body2" color="text.secondary">Atur area, kapasitas, layanan QR, dan pantau meja terisi.</Typography></Box></Stack></Box><Button variant="contained" startIcon={<AddRoundedIcon />} onClick={openCreate} sx={{ minHeight: 46, borderRadius: 2.5, bgcolor: "#a64b0b", fontWeight: 850, "&:hover": { bgcolor: "#883d0a" } }}>Tambah meja</Button></Stack></CardContent></Card>
+    <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(3,minmax(0,1fr))" }, gap: 1.5, mb: 2.25 }}>
+      {[["Total meja", tables.length, <TableRestaurantRoundedIcon />], ["Terisi", occupiedCount, <PeopleAltRoundedIcon />], ["Kosong", Math.max(0, tables.length - occupiedCount), <QrCode2RoundedIcon />]].map(([label, count, icon]) => <Card key={String(label)} elevation={0} sx={{ border: "1px solid #eee7df", borderRadius: 2.75 }}><CardContent sx={{ display: "flex", alignItems: "center", gap: 1.5, py: "16px !important" }}><Avatar sx={{ width: 44, height: 44, bgcolor: "#f8e8d7", color: "#a64b0b" }}>{icon}</Avatar><Box><Typography variant="body2" color="text.secondary">{label}</Typography><Typography variant="h5" sx={{ lineHeight: 1.15, fontWeight: 900 }}>{count}</Typography></Box></CardContent></Card>)}
+    </Box>
+    <Card elevation={0} sx={{ mb: 2.25, border: "1px solid #eee7df", borderRadius: 2.75 }}><CardContent sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "1fr 1fr" }, gap: 1.25, py: "12px !important" }}><Box sx={{ p: 1.2, borderRadius: 2, bgcolor: "#fbf8f4" }}><FormControlLabel control={<Switch checked={requireTable} disabled={savingSettings} onChange={(event) => void savePolicy("require_table_for_dine_in", event.target.checked)} />} label={<Box><Typography sx={{ fontWeight: 800 }}>Wajib pilih meja</Typography><Typography variant="caption" color="text.secondary">Kasir harus memilih meja untuk pesanan Dine In.</Typography></Box>} /></Box><Box sx={{ p: 1.2, borderRadius: 2, bgcolor: "#fbf8f4" }}><FormControlLabel control={<Switch checked={allowQr} disabled={savingSettings} onChange={(event) => void savePolicy("allow_qr_ordering", event.target.checked)} />} label={<Box><Typography sx={{ fontWeight: 800 }}>Pemesanan melalui QR</Typography><Typography variant="caption" color="text.secondary">Aktifkan layanan QR agar QR meja bisa digunakan pelanggan.</Typography></Box>} /></Box></CardContent></Card>
+    <TextField fullWidth value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Cari nama meja atau area" slotProps={{ input: { startAdornment: <InputAdornment position="start"><SearchRoundedIcon sx={{ color: "#8b7764" }} /></InputAdornment> } }} sx={{ mb: 1.5, "& .MuiOutlinedInput-root": { minHeight: 48, borderRadius: 2.5, bgcolor: "#fff" } }} />
+    {!tables.length ? <Card variant="outlined" sx={{ borderRadius: 3, borderStyle: "dashed", textAlign: "center", py: 5 }}><Avatar sx={{ mx: "auto", mb: 1.25, width: 52, height: 52, bgcolor: "#f8e8d7", color: "#a64b0b" }}><TableRestaurantRoundedIcon /></Avatar><Typography variant="h6" sx={{ fontWeight: 850 }}>Belum ada meja</Typography><Typography color="text.secondary" sx={{ mt: .5, mb: 2 }}>Tambahkan meja restoran untuk digunakan di kasir atau pemesanan QR.</Typography><Button variant="contained" startIcon={<AddRoundedIcon />} onClick={openCreate}>Tambah meja pertama</Button></Card> : !visibleTables.length ? <Alert severity="info">Meja tidak ditemukan. Coba kata pencarian lain.</Alert> : <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", lg: "repeat(2,minmax(0,1fr))" }, gap: 1.5 }}>{visibleTables.map((table) => {
+      const occupiedOrders = activeOrderCounts[table.id] ?? 0;
+      const isOccupied = occupiedOrders > 0;
+      return <Card key={table.id} elevation={0} sx={{ border: "1px solid #eee7df", borderRadius: 2.75, opacity: table.is_active ? 1 : .72 }}><CardContent sx={{ p: 2, "&:last-child": { pb: 2 } }}><Stack direction="row" spacing={1.35} sx={{ alignItems: "flex-start" }}><Avatar variant="rounded" sx={{ width: 48, height: 48, borderRadius: 2, bgcolor: isOccupied ? "#fff0ed" : "#eaf5ef", color: isOccupied ? "#b42318" : "#347653" }}><TableRestaurantRoundedIcon /></Avatar><Box sx={{ flex: 1, minWidth: 0 }}><Stack direction="row" spacing={.75} sx={{ alignItems: "center", flexWrap: "wrap" }}><Typography sx={{ fontWeight: 900, fontSize: 17 }}>{table.table_name}</Typography><Chip size="small" label={table.is_active ? "Aktif" : "Nonaktif"} color={table.is_active ? "success" : "default"} sx={{ height: 22, fontWeight: 750 }} /><Chip size="small" label={isOccupied ? `Terisi${occupiedOrders > 1 ? ` · ${occupiedOrders} pesanan` : ""}` : "Kosong"} sx={{ height: 22, fontWeight: 750, bgcolor: isOccupied ? "#fff0ed" : "#eaf5ef", color: isOccupied ? "#b42318" : "#347653" }} /></Stack><Typography variant="body2" color="text.secondary" sx={{ mt: .35 }}>{[table.area_name, `Kapasitas ${table.capacity} orang`].filter(Boolean).join(" · ")}</Typography></Box><Button size="small" aria-label={`Edit ${table.table_name}`} onClick={() => openEdit(table)} sx={{ minWidth: 42 }}><EditRoundedIcon fontSize="small" /></Button></Stack>
+        <Stack direction={{ xs: "column", sm: "row" }} spacing={1} sx={{ alignItems: { sm: "center" }, justifyContent: "space-between", mt: 1.7, pt: 1.25, borderTop: "1px solid #f0ebe6" }}><Stack direction="row" spacing={1.5} sx={{ alignItems: "center", flexWrap: "wrap" }}><FormControlLabel sx={{ mr: 0 }} control={<Switch size="small" checked={table.is_active} onChange={(event) => void toggleTable(table, { is_active: event.target.checked })} />} label={<Typography variant="body2" sx={{ fontWeight: 700 }}>Meja aktif</Typography>} /><FormControlLabel sx={{ mr: 0 }} control={<Switch size="small" checked={table.qr_enabled} disabled={!table.is_active} onChange={(event) => void toggleTable(table, { qr_enabled: event.target.checked })} />} label={<Typography variant="body2" sx={{ fontWeight: 700 }}>QR aktif</Typography>} /></Stack><Button variant={table.qr_enabled ? "contained" : "outlined"} size="small" startIcon={<QrCode2RoundedIcon />} disabled={!allowQr || !table.is_active || !table.qr_enabled || qrLoadingId === table.id} onClick={() => void createQr(table)} sx={{ minHeight: 40, borderRadius: 2, ...(table.qr_enabled ? { bgcolor: "#a64b0b", "&:hover": { bgcolor: "#883d0a" } } : {}) }}>{qrLoadingId === table.id ? "Membuat QR…" : "Buat / cetak QR"}</Button></Stack>{!allowQr && <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: .8 }}>Aktifkan pemesanan QR di atas untuk membuat QR meja.</Typography>}
+      </CardContent></Card>;
+    })}</Box>}
+
+    <Dialog open={formOpen} onClose={() => !savingTable && setFormOpen(false)} fullWidth maxWidth="xs" sx={{ "& .MuiDialog-paper": { borderRadius: 3.5 } }}><DialogTitle sx={{ fontWeight: 900 }}>{editingTable ? "Edit meja" : "Tambah meja"}</DialogTitle><DialogContent sx={{ pt: "12px !important" }}><Stack spacing={2} sx={{ mt: .5 }}><TextField autoFocus label="Nama meja" placeholder="Contoh: T001" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} /><TextField label="Area (opsional)" placeholder="Contoh: Teras" value={form.area} onChange={(event) => setForm({ ...form, area: event.target.value })} /><TextField label="Kapasitas" type="number" value={form.capacity} onChange={(event) => setForm({ ...form, capacity: event.target.value })} slotProps={{ htmlInput: { min: 1 } }} /></Stack></DialogContent><DialogActions sx={{ px: 3, pb: 2.5 }}><Button onClick={() => setFormOpen(false)} disabled={savingTable}>Batal</Button><Button variant="contained" onClick={() => void saveTable()} disabled={savingTable || !form.name.trim()}>{savingTable ? "Menyimpan…" : editingTable ? "Simpan perubahan" : "Tambah meja"}</Button></DialogActions></Dialog>
+    <Dialog open={Boolean(qrTable)} onClose={() => setQrTable(null)} fullWidth maxWidth="sm" sx={{ "& .MuiDialog-paper": { borderRadius: 3.5 } }}><DialogTitle sx={{ fontWeight: 900, pb: 1 }}>QR pemesanan · Meja {qrTable?.name}</DialogTitle><DialogContent><Alert severity="info" sx={{ mb: 2 }}>Pindai QR untuk membuka landing page menu khusus meja ini. Halaman menampilkan menu dan ketersediaan terbaru.</Alert><Box sx={{ display: "grid", placeItems: "center", py: 1.5 }}><Card variant="outlined" sx={{ p: 2.5, borderRadius: 3, textAlign: "center", maxWidth: 320, width: "100%" }}><Box ref={qrRef} sx={{ display: "grid", placeItems: "center", mb: 1.4 }}><QRCodeSVG id="table-qr-code" value={qrTable?.link ?? ""} size={220} level="H" includeMargin /></Box><Typography variant="h6" sx={{ fontWeight: 900 }}>Meja {qrTable?.name}</Typography><Typography variant="body2" color="text.secondary">Pindai untuk melihat menu dan memesan</Typography></Card></Box><TextField fullWidth multiline minRows={2} value={qrTable?.link ?? ""} slotProps={{ input: { readOnly: true } }} /></DialogContent><DialogActions sx={{ p: 2.25, pt: 1, justifyContent: "space-between", flexWrap: "wrap", gap: .75 }}><Button onClick={() => setQrTable(null)}>Tutup</Button><Stack direction="row" spacing={.75} sx={{ flexWrap: "wrap" }}><Button startIcon={<ContentCopyRoundedIcon />} onClick={() => { if (qrTable) void navigator.clipboard.writeText(qrTable.link).then(() => setCopied(true)); }}>{copied ? "Tersalin" : "Salin link"}</Button><Button startIcon={<OpenInNewRoundedIcon />} onClick={openLandingPage}>Lihat landing page</Button><Button variant="contained" startIcon={<PrintRoundedIcon />} onClick={printQr} sx={{ bgcolor: "#a64b0b", "&:hover": { bgcolor: "#883d0a" } }}>Cetak QR</Button></Stack></DialogActions></Dialog>
+  </Box>;
+};
+
+export default RestaurantTables;

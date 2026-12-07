@@ -1,4 +1,4 @@
-import { supabase } from "./supabase";
+﻿import { supabase } from "./supabase";
 
 export const testSupabaseConnection = async () => {
   try {
@@ -16,3 +16,4 @@ export const testSupabaseConnection = async () => {
     return false;
   }
 };
+

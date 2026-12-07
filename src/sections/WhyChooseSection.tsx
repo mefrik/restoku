@@ -1,4 +1,4 @@
-import { Box, Container, Typography } from "@mui/material";
+﻿import { Box, Container, Typography } from "@mui/material";
 
 import DashboardCustomizeRoundedIcon from "@mui/icons-material/DashboardCustomizeRounded";
 import AdminPanelSettingsRoundedIcon from "@mui/icons-material/AdminPanelSettingsRounded";
@@ -147,3 +147,4 @@ const WhyChooseSection = () => {
 };
 
 export default WhyChooseSection;
+

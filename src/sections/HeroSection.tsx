@@ -1,4 +1,4 @@
-import { Box, Button, Chip, Container, Paper, Typography } from "@mui/material";
+﻿import { Box, Button, Chip, Container, Paper, Typography } from "@mui/material";
 import ArrowForwardRoundedIcon from "@mui/icons-material/ArrowForwardRounded";
 import PlayArrowRoundedIcon from "@mui/icons-material/PlayArrowRounded";
 import TrendingUpRoundedIcon from "@mui/icons-material/TrendingUpRounded";
@@ -221,3 +221,4 @@ const HeroSection = () => {
 };
 
 export default HeroSection;
+

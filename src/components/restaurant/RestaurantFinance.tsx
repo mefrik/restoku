@@ -1,4 +1,4 @@
-import { useEffect, useState, type ChangeEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { Alert, Avatar, Box, Button, Card, CardContent, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Divider, FormControlLabel, IconButton, MenuItem, Stack, Switch, TextField, Typography, } from "@mui/material";
 import AddRoundedIcon from "@mui/icons-material/AddRounded";
 import ReceiptLongRoundedIcon from "@mui/icons-material/ReceiptLongRounded";
@@ -9,6 +9,7 @@ import CancelOutlinedIcon from "@mui/icons-material/CancelOutlined";
 import CurrencyTextField from "../common/CurrencyTextField";
 import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
 import CloudUploadRoundedIcon from "@mui/icons-material/CloudUploadRounded";
+import PaymentsOutlinedIcon from "@mui/icons-material/PaymentsOutlined";
 import RestaurantTabs from "./RestaurantTabs";
 import { supabase } from "../../lib/supabase";
 import { useAuth } from "../../contexts/AuthContext";
@@ -48,6 +49,8 @@ type CancellationReason = {
 };
 type Entry = Tax | Charge;
 const initialSettings: Settings = { receipt_header: "", receipt_footer: "", receipt_image_url: null, rounding_increment: 1 };
+const paymentMethodOptions = [{ value: "cash", label: "Tunai" }, { value: "bank_transfer", label: "Transfer" }, { value: "qris", label: "QRIS" }, { value: "e_wallet", label: "E-wallet" }, { value: "cryptocurrency", label: "Cryptocurrency" }];
+const defaultCashSuggestions = [20000, 50000, 100000];
 const money = (v: number) => new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(v);
 export default function RestaurantFinance({ restaurantId }: {
     restaurantId: string;
@@ -75,18 +78,47 @@ export default function RestaurantFinance({ restaurantId }: {
     const [reasonDialog, setReasonDialog] = useState(false);
     const [editingReason, setEditingReason] = useState<CancellationReason | null>(null);
     const [reasonName, setReasonName] = useState("");
+    const [enabledPaymentMethods, setEnabledPaymentMethods] = useState<string[]>(paymentMethodOptions.map((method) => method.value));
+    const [cashSuggestions, setCashSuggestions] = useState<number[]>(defaultCashSuggestions);
+    const [newCashSuggestion, setNewCashSuggestion] = useState("");
+    const [paymentSaveState, setPaymentSaveState] = useState<"idle" | "saving" | "saved">("idle");
+    const paymentSettingsSnapshotRef = useRef<string | null>(null);
     const { pageItems: pagedTaxes, controls: taxPagination } = useListPagination(taxes);
     const { pageItems: pagedCharges, controls: chargePagination } = useListPagination(charges);
     const { pageItems: pagedReasons, controls: reasonPagination } = useListPagination(cancellationReasons);
-    const load = async () => { setLoading(true); const [restaurantResult, settingResult, taxResult, chargeResult, orderResult, reasonResult] = await Promise.all([supabase.from("restaurants").select("name, address, phone").eq("id", restaurantId).maybeSingle(), supabase.from("restaurant_settings").select("receipt_header, receipt_footer, receipt_image_url, rounding_increment").eq("restaurant_id", restaurantId).maybeSingle(), supabase.from("restaurant_tax_rates").select("id, name, rate, is_inclusive, is_default, is_active").eq("restaurant_id", restaurantId).order("created_at"), supabase.from("restaurant_service_charges").select("id, name, charge_type, charge_value, is_default, is_active").eq("restaurant_id", restaurantId).order("created_at"), supabase.from("orders").select("id", { count: "exact", head: true }).eq("restaurant_id", restaurantId), supabase.from("restaurant_cancellation_reasons").select("id, name, is_active, sort_order").eq("restaurant_id", restaurantId).order("sort_order").order("name"),]); const error = restaurantResult.error ?? settingResult.error ?? taxResult.error ?? chargeResult.error ?? orderResult.error ?? reasonResult.error; if (error)
+    const load = async () => { setLoading(true); const [restaurantResult, settingResult, taxResult, chargeResult, orderResult, reasonResult] = await Promise.all([supabase.from("restaurants").select("name, address, phone").eq("id", restaurantId).maybeSingle(), supabase.from("restaurant_settings").select("receipt_header, receipt_footer, receipt_image_url, rounding_increment, enabled_payment_methods, cash_received_suggestions").eq("restaurant_id", restaurantId).maybeSingle(), supabase.from("restaurant_tax_rates").select("id, name, rate, is_inclusive, is_default, is_active").eq("restaurant_id", restaurantId).order("created_at"), supabase.from("restaurant_service_charges").select("id, name, charge_type, charge_value, is_default, is_active").eq("restaurant_id", restaurantId).order("created_at"), supabase.from("orders").select("id", { count: "exact", head: true }).eq("restaurant_id", restaurantId), supabase.from("restaurant_cancellation_reasons").select("id, name, is_active, sort_order").eq("restaurant_id", restaurantId).order("sort_order").order("name"),]); const error = restaurantResult.error ?? settingResult.error ?? taxResult.error ?? chargeResult.error ?? orderResult.error ?? reasonResult.error; if (error)
         setNotice({ text: error.message, severity: "error" }); if (restaurantResult.data)
-        setRestaurant(restaurantResult.data); if (settingResult.data)
-        setSettings({ ...initialSettings, ...settingResult.data }); if (taxResult.data)
+        setRestaurant(restaurantResult.data); if (settingResult.data) {
+        setSettings({ ...initialSettings, ...settingResult.data });
+        const loadedMethods = [...new Set(["cash", ...(Array.isArray(settingResult.data.enabled_payment_methods) ? settingResult.data.enabled_payment_methods : paymentMethodOptions.map((method) => method.value))])];
+        const loadedSuggestions = Array.isArray(settingResult.data.cash_received_suggestions) ? settingResult.data.cash_received_suggestions.map(Number).filter((amount: number) => Number.isFinite(amount) && amount > 0) : defaultCashSuggestions;
+        setEnabledPaymentMethods(loadedMethods); setCashSuggestions(loadedSuggestions);
+        paymentSettingsSnapshotRef.current = JSON.stringify({ enabledPaymentMethods: loadedMethods, cashSuggestions: loadedSuggestions }); setPaymentSaveState("saved");
+        } if (taxResult.data)
         setTaxes(taxResult.data); if (chargeResult.data)
         setCharges(chargeResult.data); if (reasonResult.data)
         setCancellationReasons(reasonResult.data); if (!orderResult.error)
         setHasOrders((orderResult.count ?? 0) > 0); setLoading(false); };
     useEffect(() => { void load(); }, [restaurantId]);
+    useEffect(() => {
+        if (!paymentSettingsSnapshotRef.current) return;
+        const enabledMethods = [...new Set(["cash", ...enabledPaymentMethods])];
+        const suggestions = [...new Set(cashSuggestions)].filter((amount) => Number.isFinite(amount) && amount > 0).sort((a, b) => a - b);
+        const snapshot = JSON.stringify({ enabledPaymentMethods: enabledMethods, cashSuggestions: suggestions });
+        if (snapshot === paymentSettingsSnapshotRef.current) return;
+        const timer = window.setTimeout(async () => {
+            setPaymentSaveState("saving");
+            const { error } = await supabase.from("restaurant_settings").update({ enabled_payment_methods: enabledMethods, cash_received_suggestions: suggestions }).eq("restaurant_id", restaurantId);
+            if (error) {
+                setPaymentSaveState("idle");
+                setNotice({ text: `Pengaturan metode pembayaran gagal disimpan: ${error.message}`, severity: "error" });
+                return;
+            }
+            paymentSettingsSnapshotRef.current = snapshot;
+            setPaymentSaveState("saved");
+        }, 450);
+        return () => window.clearTimeout(timer);
+    }, [enabledPaymentMethods, cashSuggestions, restaurantId]);
     const saveReceipt = async () => { setSaving(true); let imageUrl = settings.receipt_image_url; if (file) {
         const ext = file.name.split(".").pop()?.toLowerCase() || "jpg";
         const path = restaurantId + "/receipt/" + crypto.randomUUID() + "." + ext;
@@ -104,6 +136,7 @@ export default function RestaurantFinance({ restaurantId }: {
         setFile(null);
         setNotice({ text: "Pengaturan struk dan pembulatan tersimpan.", severity: "success" });
     } setSaving(false); };
+    const addCashSuggestion = () => { const amount = Number(newCashSuggestion); if (!Number.isFinite(amount) || amount <= 0) return; setCashSuggestions((current) => [...new Set([...current, amount])].sort((a, b) => a - b)); setNewCashSuggestion(""); };
     const openForm = (kind: "tax" | "charge", entry?: Entry) => { setEditKind(kind); setFormOpen(true); setEditing(entry ?? null); setForm(entry ? (kind === "tax" ? { name: entry.name, rate: String((entry as Tax).rate), type: "percentage", value: "" } : { name: entry.name, rate: "", type: (entry as Charge).charge_type, value: String((entry as Charge).charge_value) }) : { name: "", rate: "", type: "percentage", value: "" }); };
     const saveEntry = async () => { if (!form.name.trim())
         return; setSaving(true); const payload = editKind === "tax" ? { name: form.name.trim(), rate: Number(form.rate), is_inclusive: false } : { name: form.name.trim(), charge_type: form.type, charge_value: Number(form.value) }; const table = editKind === "tax" ? "restaurant_tax_rates" : "restaurant_service_charges"; const query = editing ? supabase.from(table).update(payload).eq("restaurant_id", restaurantId).eq("id", editing.id) : supabase.from(table).insert({ ...payload, ...(editKind === "tax" ? { is_inclusive: false } : {}), restaurant_id: restaurantId, is_active: true, is_default: false }); const { error } = await query; if (error)
@@ -180,16 +213,16 @@ export default function RestaurantFinance({ restaurantId }: {
         </IconButton>    </CardContent>
         </Card>;
     };
-    const bannerContent = tab === "receipt" ? { title: "Pengaturan struk", description: "Atur identitas, ukuran, dan pembulatan pada struk pembayaran." } : tab === "tax" ? { title: "Pajak & Layanan", description: "Atur pajak dan biaya layanan yang digunakan pada transaksi." } : { title: "Alasan Pembatalan", description: "Kelola alasan yang dicatat saat pesanan dibatalkan." };
+    const bannerContent = tab === "receipt" ? { title: "Pengaturan struk", description: "Atur identitas, ukuran, dan pembulatan pada struk pembayaran." } : tab === "tax" ? { title: "Pajak & Layanan", description: "Atur pajak dan biaya layanan yang digunakan pada transaksi." } : tab === "payments" ? { title: "Metode Pembayaran", description: "Pilih metode yang tersedia di kasir dan atur nominal cepat untuk pembayaran tunai." } : { title: "Alasan Pembatalan", description: "Kelola alasan yang dicatat saat pesanan dibatalkan." };
     return <Box>    <Box sx={{ mb: 2.25 }}>
-    <RestaurantTabs value={tab} onChange={setTab} ariaLabel="Bagian finance" tabs={[{ value: "receipt", label: "Struk" }, { value: "tax", label: "Pajak & Layanan" }, { value: "reasons", label: "Alasan Pembatalan" }]}/>
-    </Box>    <Card elevation={0} sx={{ mb: 2.25, p: { xs: 1.75, sm: 2.25 }, border: "1px solid #eee7df", borderRadius: 3, background: "linear-gradient(115deg,#fffaf3 0%,#f4e4d2 100%)" }}>      <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} sx={{ alignItems: { sm: "center" } }}>        <Avatar sx={{ width: 48, height: 48, bgcolor: "#f8e8d7", color: "#a64b0b" }}>{tab === "receipt" ? <ReceiptLongRoundedIcon /> : <PercentRoundedIcon />}</Avatar>        <Box sx={{ flex: 1 }}>
+    <RestaurantTabs value={tab} onChange={setTab} ariaLabel="Bagian finance" tabs={[{ value: "receipt", label: "Struk" }, { value: "tax", label: "Pajak & Layanan" }, { value: "payments", label: "Metode Pembayaran" }, { value: "reasons", label: "Alasan Pembatalan" }]}/>
+    </Box>    <Card elevation={0} sx={{ mb: 2.25, p: { xs: 1.75, sm: 2.25 }, border: "1px solid #eee7df", borderRadius: 3, background: "linear-gradient(115deg,#fffaf3 0%,#f4e4d2 100%)" }}>      <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} sx={{ alignItems: { sm: "center" } }}>        <Avatar sx={{ width: 48, height: 48, bgcolor: "#f8e8d7", color: "#a64b0b" }}>{tab === "receipt" ? <ReceiptLongRoundedIcon /> : tab === "payments" ? <PaymentsOutlinedIcon /> : <PercentRoundedIcon />}</Avatar>        <Box sx={{ flex: 1 }}>
     <Typography variant="h5" sx={{ fontWeight: 850, color: "#29231e" }}>{bannerContent.title}</Typography>
     <Typography variant="body2" color="text.secondary">{bannerContent.description}</Typography>
     </Box>        {tab === "receipt" && <Button variant="contained" onClick={() => void saveReceipt()} disabled={saving} sx={{ minHeight: 42, whiteSpace: "nowrap", ml: { xs: "auto", sm: 0 } }}>{saving ? "Menyimpan..." : "Simpan pengaturan"}</Button>}        {tab === "tax" && <Stack direction="row" spacing={1} sx={{ ml: { xs: "auto", sm: 0 } }}>
         <Button variant="outlined" startIcon={<AddRoundedIcon />} onClick={() => openForm("charge")}>Tambah layanan</Button>
         <Button variant="contained" startIcon={<AddRoundedIcon />} onClick={() => openForm("tax")}>Tambah pajak</Button>
-        </Stack>}        {tab === "reasons" && <Button variant="contained" startIcon={<AddRoundedIcon />} onClick={() => openReasonForm()} sx={{ minHeight: 42, whiteSpace: "nowrap", ml: { xs: "auto", sm: 0 } }}>Tambah alasan</Button>}      </Stack>    </Card>    {notice && <Alert severity={notice.severity} onClose={() => setNotice(null)} sx={{ mb: 2 }}>{notice.text}</Alert>}    {tab === "receipt" && <Card elevation={0} sx={{ border: "1px solid #eee7df", borderRadius: 3 }}>
+    </Stack>}        {tab === "reasons" && <Button variant="contained" startIcon={<AddRoundedIcon />} onClick={() => openReasonForm()} sx={{ minHeight: 42, whiteSpace: "nowrap", ml: { xs: "auto", sm: 0 } }}>Tambah alasan</Button>}      </Stack>    </Card>    {notice && <Alert severity={notice.severity} onClose={() => setNotice(null)} sx={{ mb: 2 }}>{notice.text}</Alert>}    {tab === "receipt" && <Card elevation={0} sx={{ border: "1px solid #eee7df", borderRadius: 3 }}>
         <CardContent sx={{ p: { xs: 2, md: 3 } }}>      <Typography variant="h6" sx={{ fontWeight: 850, mb: 2 }}>Pengaturan struk</Typography>
         <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", lg: "minmax(0, 1fr) minmax(320px, .8fr)" }, gap: 2.5, alignItems: "start" }}>      <Stack spacing={2.25}>        <Card variant="outlined" sx={{ p: 2, borderRadius: 2.5, bgcolor: "#fffcf8" }}>
         <Stack direction={{ xs: "column", sm: "row" }} spacing={2} sx={{ alignItems: { sm: "center" } }}>          <Box sx={{ width: 112, height: 92, borderRadius: 2, bgcolor: "#f4ede5", display: "grid", placeItems: "center", overflow: "hidden" }}>{file ? <Box component="img" src={URL.createObjectURL(file)} alt="Preview foto struk" sx={{ width: "100%", height: "100%", objectFit: "contain" }}/> : settings.receipt_image_url ? <Box component="img" src={settings.receipt_image_url} alt="Foto struk" sx={{ width: "100%", height: "100%", objectFit: "contain" }}/> : <ReceiptLongRoundedIcon sx={{ color: "#a64b0b", fontSize: 35 }}/>}</Box>          <Box sx={{ flex: 1 }}>
@@ -241,7 +274,21 @@ export default function RestaurantFinance({ restaurantId }: {
         <Typography variant="body2" color="text.secondary">Pilih biaya persentase atau nominal tetap.</Typography>
         </Box>
         </Stack>        <Stack spacing={1}>{pagedCharges.map((entry) => row("charge", entry))}{!charges.length && <Typography color="text.secondary">Belum ada biaya layanan.</Typography>}</Stack>{chargePagination}      </CardContent>
-        </Card>    </Stack>}    {tab === "reasons" && <Card elevation={0} sx={{ border: "1px solid #eee7df", borderRadius: 3 }}>
+        </Card>    </Stack>}
+    {tab === "payments" && <Stack spacing={2}>
+      <Card elevation={0} sx={{ border: "1px solid #eee7df", borderRadius: 3 }}><CardContent sx={{ p: { xs: 2, md: 2.5 } }}>
+        <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between", gap: 2, mb: 0.5 }}><Typography variant="h6" sx={{ fontWeight: 850 }}>Metode yang tersedia</Typography><Typography variant="caption" color="text.secondary" aria-live="polite">{paymentSaveState === "saving" ? "Menyimpan otomatis..." : paymentSaveState === "saved" ? "Tersimpan otomatis" : ""}</Typography></Stack>
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>Metode aktif ditampilkan pada kasir. Tunai selalu tersedia.</Typography>
+        <Stack spacing={1}>{paymentMethodOptions.map((method) => <Card key={method.value} variant="outlined" sx={{ borderRadius: 2.5 }}><CardContent sx={{ py: "10px !important", display: "flex", alignItems: "center", justifyContent: "space-between" }}><Box><Typography sx={{ fontWeight: 800 }}>{method.label}</Typography>{method.value === "cash" && <Typography variant="caption" color="text.secondary">Metode default dan wajib tersedia</Typography>}</Box><FormControlLabel sx={{ mr: 0 }} label={enabledPaymentMethods.includes(method.value) ? "Aktif" : "Nonaktif"} control={<Switch checked={enabledPaymentMethods.includes(method.value)} disabled={method.value === "cash"} onChange={() => setEnabledPaymentMethods((current) => current.includes(method.value) ? current.filter((value) => value !== method.value) : [...current, method.value])} />} /></CardContent></Card>)}</Stack>
+      </CardContent></Card>
+      <Card elevation={0} sx={{ border: "1px solid #eee7df", borderRadius: 3 }}><CardContent sx={{ p: { xs: 2, md: 2.5 } }}>
+        <Typography variant="h6" sx={{ fontWeight: 850 }}>Nominal cepat pembayaran tunai</Typography>
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>Atur nominal yang sering diterima. Tombol nominal ini membantu kasir mengisi uang diterima lebih cepat. Nominal tagihan tetap tersedia sebagai “Uang pas”.</Typography>
+        <Stack direction={{ xs: "column", sm: "row" }} spacing={1} sx={{ alignItems: { sm: "center" }, mb: 1.5 }}><CurrencyTextField label="Nominal diterima" value={newCashSuggestion} onValueChange={setNewCashSuggestion} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); addCashSuggestion(); } }} sx={{ maxWidth: { sm: 360 }, flex: 1 }} /><Button variant="outlined" startIcon={<AddRoundedIcon />} onClick={addCashSuggestion} sx={{ minHeight: 52 }}>Tambah nominal</Button></Stack>
+        <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1 }}>{cashSuggestions.map((amount) => <Chip key={amount} label={money(amount)} onDelete={() => setCashSuggestions((current) => current.filter((value) => value !== amount))} />)}{cashSuggestions.length === 0 && <Typography variant="body2" color="text.secondary">Belum ada nominal cepat. Kasir tetap bisa mengetik secara manual.</Typography>}</Box>
+      </CardContent></Card>
+    </Stack>}
+    {tab === "reasons" && <Card elevation={0} sx={{ border: "1px solid #eee7df", borderRadius: 3 }}>
         <CardContent sx={{ p: { xs: 2, md: 2.5 } }}>      <Stack direction={{ xs: "column", sm: "row" }} sx={{ alignItems: { sm: "center" }, justifyContent: "space-between", gap: 1.5, mb: 1.25 }}>
         <Box>
         <Typography variant="h6" sx={{ fontWeight: 850 }}>Alasan pembatalan transaksi</Typography>

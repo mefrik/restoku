@@ -46,7 +46,7 @@ Sebelum mengubah kode, periksa `git status` dan baca bagian pembaruan 10 Desembe
 - UI menyembunyikan fitur yang tidak berizin, namun data tetap harus dilindungi RLS dan RPC di database.
 - Data order/inventory karyawan dibatasi sesuai kebijakan privasi existing; owner dan manager memiliki cakupan pengelolaan lebih luas.
 - Kasir membuat order dine-in atau takeaway. Pajak/biaya layanan/struk mengikuti konfigurasi manager/owner.
-- Menu memiliki bahan resep utama, delta resep varian, add-on, dan kemasan takeaway. Pilihan bahan yang tidak dipakai harus tetap tercatat sebagai catatan pesanan dan dikecualikan dari snapshot pemakaian stok.
+- Menu memiliki komponen resep utama, delta resep varian, add-on, dan kemasan takeaway. Pilihan stok yang tidak dipakai harus tetap tercatat sebagai catatan pesanan dan dikecualikan dari snapshot pemakaian stok.
 - Ketersediaan menu dihitung dari stok resep. Jangan mengembalikan sakelar ketersediaan manual tanpa arahan saya.
 - Pembelian pemasok mencatat order supplier dan penerimaan barang. Koreksi saldo menyamakan saldo dengan hitungan fisik. Stok opname mencatat snapshot dan selisih fisik.
 - Mode **Modern** memakai status dapur/Kitchen Display. Mode **Konvensional** mencetak tiket dan menyembunyikan Kitchen Display.

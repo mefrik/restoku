@@ -300,7 +300,7 @@ const RestaurantDashboardPage = () => {
         </Alert>
       ) : null}
 
-      {!section && allowedSections.includes("") && <RestaurantOverview restaurantId={restaurant.id} />}
+      {!section && allowedSections.includes("") && <RestaurantOverview restaurantId={restaurant.id} canViewInventory={isRestaurantOwner || permissionCodes.some((code) => ["inventory.view", "inventory.stock.view"].includes(code))} canViewOrders={allowedSections.includes("pesanan")} canViewMenu={allowedSections.includes("menu")} canOpenCashier={allowedSections.includes("kasir")} canViewKitchen={allowedSections.includes("dapur")} />}
 
       {section === "kasir" && allowedSections.includes("kasir") && (
         <RestaurantOperations restaurantId={restaurant.id} mode="pos" operationalMode={operationalMode} restaurantName={restaurant.name} restaurantAddress={restaurant.address} restaurantCity={restaurant.city} restaurantPhone={restaurant.phone} />

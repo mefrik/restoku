@@ -39,6 +39,7 @@ type TicketLine = {
   category_name?: string | null;
   quantity: number;
   item_notes: string | null;
+  packaging_details: { packaging_name: string; quantity: number; unit_price: number }[];
   variant_names: string[];
   addon_names: string[];
   order_note: string | null;
@@ -134,23 +135,26 @@ const RestaurantKitchen = ({ restaurantId }: { restaurantId: string }) => {
       const baseRows = data ?? [];
       const itemIds = [...new Set(baseRows.map((line) => line.order_item_id))];
       const orderIds = [...new Set(baseRows.map((line) => line.order_id))];
-      const [{ data: variantRows, error: variantError }, { data: addonRows, error: addonError }, { data: orderRows, error: orderError }, { data: menuRows, error: menuError }, { data: categoryRows, error: categoryError }] = itemIds.length ? await Promise.all([
+      const [{ data: variantRows, error: variantError }, { data: addonRows, error: addonError }, { data: packagingRows, error: packagingError }, { data: orderRows, error: orderError }, { data: menuRows, error: menuError }, { data: categoryRows, error: categoryError }] = itemIds.length ? await Promise.all([
         supabase.from("order_item_variants").select("order_item_id, variant_name").eq("restaurant_id", restaurantId).in("order_item_id", itemIds),
         supabase.from("order_item_addons").select("order_item_id, addon_name").eq("restaurant_id", restaurantId).in("order_item_id", itemIds),
+        supabase.from("order_item_packaging").select("order_item_id, packaging_name, quantity, unit_price").eq("restaurant_id", restaurantId).in("order_item_id", itemIds),
         supabase.from("orders").select("id, notes, customer_name").eq("restaurant_id", restaurantId).in("id", orderIds),
         supabase.from("menu_items").select("name, category_id").eq("restaurant_id", restaurantId),
         supabase.from("menu_categories").select("id, name").eq("restaurant_id", restaurantId),
-      ]) : [{ data: [], error: null }, { data: [], error: null }, { data: [], error: null }, { data: [], error: null }, { data: [], error: null }];
+      ]) : [{ data: [], error: null }, { data: [], error: null }, { data: [], error: null }, { data: [], error: null }, { data: [], error: null }, { data: [], error: null }];
       const variantsByItem = new Map<string, string[]>();
       (variantRows ?? []).forEach((variant) => variantsByItem.set(variant.order_item_id, [...(variantsByItem.get(variant.order_item_id) ?? []), variant.variant_name]));
       const addonsByItem = new Map<string, string[]>();
       (addonRows ?? []).forEach((addon) => addonsByItem.set(addon.order_item_id, [...(addonsByItem.get(addon.order_item_id) ?? []), addon.addon_name]));
+      const packagingByItem = new Map<string, { packaging_name: string; quantity: number; unit_price: number }[]>();
+      (packagingRows ?? []).forEach((packageRow) => packagingByItem.set(packageRow.order_item_id, [...(packagingByItem.get(packageRow.order_item_id) ?? []), { packaging_name: packageRow.packaging_name, quantity: Number(packageRow.quantity), unit_price: Number(packageRow.unit_price) }]));
       const notesByOrder = new Map((orderRows ?? []).map((order) => [order.id, order.notes]));
       const customerNamesByOrder = new Map((orderRows ?? []).map((order) => [order.id, order.customer_name]));
       const categoriesById = new Map((categoryRows ?? []).map((category) => [category.id, category.name]));
       const categoryByMenuName = new Map((menuRows ?? []).map((item) => [item.name.trim().toLocaleLowerCase("id-ID"), categoriesById.get(item.category_id) ?? null]));
-      setError(variantError?.message ?? addonError?.message ?? orderError?.message ?? menuError?.message ?? categoryError?.message ?? "");
-      setRows(baseRows.map((line) => ({ ...line, customer_name: customerNamesByOrder.get(line.order_id) ?? null, category_name: categoryByMenuName.get(line.menu_item_name.trim().toLocaleLowerCase("id-ID")) ?? null, variant_names: variantsByItem.get(line.order_item_id) ?? [], addon_names: addonsByItem.get(line.order_item_id) ?? [], order_note: notesByOrder.get(line.order_id) ?? null })));
+      setError(variantError?.message ?? addonError?.message ?? packagingError?.message ?? orderError?.message ?? menuError?.message ?? categoryError?.message ?? "");
+      setRows(baseRows.map((line) => ({ ...line, customer_name: customerNamesByOrder.get(line.order_id) ?? null, category_name: categoryByMenuName.get(line.menu_item_name.trim().toLocaleLowerCase("id-ID")) ?? null, variant_names: variantsByItem.get(line.order_item_id) ?? [], addon_names: addonsByItem.get(line.order_item_id) ?? [], packaging_details: packagingByItem.get(line.order_item_id) ?? [], order_note: notesByOrder.get(line.order_id) ?? null })));
     }
     setLoading(false);
   }, [restaurantId]);
@@ -161,6 +165,7 @@ const RestaurantKitchen = ({ restaurantId }: { restaurantId: string }) => {
       .channel(`kitchen-${restaurantId}`)
       .on("postgres_changes", { event: "*", schema: "public", table: "orders", filter: `restaurant_id=eq.${restaurantId}` }, () => void load())
       .on("postgres_changes", { event: "*", schema: "public", table: "order_kitchen_events", filter: `restaurant_id=eq.${restaurantId}` }, () => void load())
+      .on("postgres_changes", { event: "*", schema: "public", table: "order_item_packaging", filter: `restaurant_id=eq.${restaurantId}` }, () => void load())
       .subscribe();
     const fallback = window.setInterval(() => void load(), 30000);
     return () => {
@@ -387,6 +392,7 @@ const RestaurantKitchen = ({ restaurantId }: { restaurantId: string }) => {
                                           </Stack>
                                           {line.variant_names.length > 0 && <Typography variant="caption" sx={{ display: "block", mt: .3, color: "#8b4b19", fontWeight: 700 }}>Varian: {line.variant_names.join(", ")}</Typography>}
                                           {line.addon_names.length > 0 && <Box sx={{ mt: .3 }}><Typography variant="caption" sx={{ display: "block", color: activeDragColumn?.accent, fontWeight: 800 }}>Add-on:</Typography><Stack spacing={.1}>{line.addon_names.map((addonName, addonIndex) => <Typography key={`${line.order_item_id}-addon-${addonIndex}`} variant="caption" sx={{ display: "block", color: activeDragColumn?.accent, lineHeight: 1.35 }}>- {addonName}</Typography>)}</Stack></Box>}
+                                          {line.service_type === "takeaway" && line.packaging_details.length > 0 && <Box sx={{ mt: .45, px: .8, py: .55, borderRadius: 1.5, bgcolor: "#fff8e8", color: "#745817" }}><Typography variant="caption" sx={{ display: "block", fontWeight: 850 }}>Kemasan takeaway</Typography><Stack spacing={.1}>{line.packaging_details.map((component, packageIndex) => <Typography key={`${line.order_item_id}-packaging-${packageIndex}`} variant="caption" sx={{ display: "block", lineHeight: 1.35 }}>- {component.packaging_name} · siapkan {Number(line.quantity) * Number(component.quantity)} unit · {new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(Number(component.quantity) * Number(component.unit_price))}/porsi</Typography>)}</Stack></Box>}
                                           {line.kitchen_station_name && <Typography variant="caption" color="text.secondary">{line.kitchen_station_name}</Typography>}
                                           {line.item_notes && <Box sx={{ mt: .65, px: 1, py: .6, borderRadius: 1.5, bgcolor: "#fff7ed", color: "#9a4d0d", fontSize: 12, lineHeight: 1.4 }}>Catatan: {line.item_notes}</Box>}
                                         </Box>
@@ -444,6 +450,7 @@ const RestaurantKitchen = ({ restaurantId }: { restaurantId: string }) => {
                         <Typography variant="body2" sx={{ fontWeight: 800, color: "#302922", lineHeight: 1.4 }}>{line.menu_item_name}</Typography>
                         {line.variant_names.length > 0 && <Typography variant="caption" sx={{ display: "block", mt: .3, color: "#8b4b19", fontWeight: 700 }}>Varian: {line.variant_names.join(", ")}</Typography>}
                         {line.addon_names.length > 0 && <Box sx={{ mt: .3 }}><Typography variant="caption" sx={{ display: "block", color: activeDragColumn?.accent, fontWeight: 800 }}>Add-on:</Typography><Stack spacing={.1}>{line.addon_names.map((addonName, addonIndex) => <Typography key={`${line.order_item_id}-addon-${addonIndex}`} variant="caption" sx={{ display: "block", color: activeDragColumn?.accent, lineHeight: 1.35 }}>- {addonName}</Typography>)}</Stack></Box>}
+                        {line.service_type === "takeaway" && line.packaging_details.length > 0 && <Box sx={{ mt: .45, px: .8, py: .55, borderRadius: 1.5, bgcolor: "#fff8e8", color: "#745817" }}><Typography variant="caption" sx={{ display: "block", fontWeight: 850 }}>Kemasan takeaway</Typography><Stack spacing={.1}>{line.packaging_details.map((component, packageIndex) => <Typography key={`${line.order_item_id}-packaging-${packageIndex}`} variant="caption" sx={{ display: "block", lineHeight: 1.35 }}>- {component.packaging_name} · siapkan {Number(line.quantity) * Number(component.quantity)} unit · {new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(Number(component.quantity) * Number(component.unit_price))}/porsi</Typography>)}</Stack></Box>}
                         {line.kitchen_station_name && <Typography variant="caption" color="text.secondary">{line.kitchen_station_name}</Typography>}
                         {line.item_notes && <Box sx={{ mt: .65, px: 1, py: .6, borderRadius: 1.5, bgcolor: "#fff7ed", color: "#9a4d0d", fontSize: 12, lineHeight: 1.4 }}>Catatan: {line.item_notes}</Box>}
                       </Box>

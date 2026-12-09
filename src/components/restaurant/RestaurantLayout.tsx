@@ -94,7 +94,7 @@ const RestaurantLayout = ({
     dapur: "Pantau antrean dapur dan perbarui status persiapan secara langsung.",
     menu: "Kelola produk, kategori, varian, dan add-on restoran.",
     meja: "Kelola meja restoran, status penggunaan, dan QR pemesanan.",
-    inventori: "Kelola bahan, kemasan, dan saldo stok restoran.",
+    inventori: "Kelola stok, kemasan, dan saldo inventori restoran.",
     karyawan: "Kelola akses, peran, dan undangan karyawan.",
     pengaturan: "Atur profil restoran dan operasional umum.",
     finance: "Kelola struk, pembayaran, pajak, dan biaya layanan.",

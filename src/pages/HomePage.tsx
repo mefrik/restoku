@@ -13,8 +13,8 @@ import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
 const features=[
  {icon:<PointOfSaleRoundedIcon/>,title:"Kasir yang ringkas",body:"Catat pesanan dine in dan takeaway, atur pilihan menu, lalu proses pembayaran dengan alur yang jelas.",tone:"#fff1e3",color:"#a84b0a"},
  {icon:<KitchenOutlinedIcon/>,title:"Alur dapur terlihat",body:"Pantau item yang perlu dimasak, sedang disiapkan, dan siap disajikan dalam satu antrean.",tone:"#fceced",color:"#a44755"},
- {icon:<Inventory2OutlinedIcon/>,title:"Stok lebih terkendali",body:"Pantau saldo bahan, batas minimum, penerimaan barang, dan kebutuhan restock.",tone:"#eaf5ef",color:"#347653"},
- {icon:<InsightsRoundedIcon/>,title:"Ringkasan untuk keputusan",body:"Lihat tren penjualan, aktivitas transaksi, dan menu yang paling diminati sebagai bahan evaluasi.",tone:"#fff5d8",color:"#92700e"},
+ {icon:<Inventory2OutlinedIcon/>,title:"Stok lebih terkendali",body:"Pantau saldo stok, batas minimum, penerimaan barang, dan kebutuhan restock.",tone:"#eaf5ef",color:"#347653"},
+ {icon:<InsightsRoundedIcon/>,title:"Ringkasan untuk keputusan",body:"Lihat tren penjualan, aktivitas transaksi, dan menu yang paling diminati sebagai dasar evaluasi.",tone:"#fff5d8",color:"#92700e"},
  {icon:<Groups2OutlinedIcon/>,title:"Akses tim teratur",body:"Atur peran karyawan dan tentukan izin yang sesuai dengan tanggung jawabnya.",tone:"#eaf3f8",color:"#3f6981"},
  {icon:<QrCode2RoundedIcon/>,title:"Meja dan QR menu",body:"Kelola meja, siapkan QR per meja, dan bantu pelanggan melihat menu dari ponsel.",tone:"#f3edfa",color:"#77529a"},
 ];

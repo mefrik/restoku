@@ -10,7 +10,7 @@ Dokumen ini adalah catatan orientasi untuk melanjutkan Restoku. Kode dan databas
 
 ## 1. Ringkasan produk
 
-Restoku adalah aplikasi web operasional restoran multi-restoran. Owner mengelola restoran dan menentukan akses manager/karyawan. Tim menggunakan fitur sesuai izin. Menu bisa diracik dari bahan inventori, kasir membuat transaksi, pesanan diproses sesuai mode operasional, stok bergerak melalui transaksi/penerimaan/koreksi/opname, dan finance mengatur komponen tagihan serta struk.
+Restoku adalah aplikasi web operasional restoran multi-restoran. Owner mengelola restoran dan menentukan akses manager/karyawan. Tim menggunakan fitur sesuai izin. Menu bisa diracik dari stok inventori, kasir membuat transaksi, pesanan diproses sesuai mode operasional, stok bergerak melalui transaksi/penerimaan/koreksi/opname, dan finance mengatur komponen tagihan serta struk.
 
 Alur umum:
 
@@ -18,7 +18,7 @@ Alur umum:
 Daftar / masuk
   └─ Pilih restoran (owner) atau buka restoran yang ditugaskan (karyawan)
        ├─ Pengaturan restoran dan izin
-       ├─ Inventori → bahan, saldo, pemasok, resep, kemasan
+       ├─ Inventori → stok, saldo, pemasok, resep, kemasan
        ├─ Menu → harga, varian, add-on, resep, kemasan
        └─ Kasir → order → (Dapur untuk mode Modern) → pembayaran → struk
 ```
@@ -66,20 +66,20 @@ Titik pemeriksaan kode: `src/lib/restaurantAccess.ts`, `src/pages/RestaurantDash
 
 ### 4.1 Katalog menu dan resep
 
-1. Buat bahan di Inventori lebih dulu, termasuk satuan stok dan saldo awal.
+1. Buat stok di Inventori lebih dulu, termasuk satuan stok dan saldo awal.
 2. Buat produk menu: nama, harga, kategori, foto, status aktif.
 3. Tambahkan varian dan add-on jika diperlukan.
-4. Di langkah **Resep & Kemasan**, pilih bahan resep utama dan jumlahnya, resep tambahan/perubahan per varian, serta bahan/biaya kemasan takeaway.
+4. Di langkah **Resep & Kemasan**, pilih komponen resep utama dan jumlahnya, resep tambahan/perubahan per varian, serta stok/biaya kemasan takeaway.
 5. Simpan menu; resep dan kemasan disimpan bersama dengan menu.
 
-Resep varian menyimpan perubahan jumlah terhadap resep utama. Perubahan dapat berupa tambahan atau pengurangan jumlah bahan. Pastikan total kebutuhan tidak negatif dan satuan resep sama/terkonversi dengan satuan stok.
+Resep varian menyimpan perubahan jumlah terhadap resep utama. Perubahan dapat berupa tambahan atau pengurangan jumlah stok. Pastikan total kebutuhan tidak negatif dan satuan resep sama/terkonversi dengan satuan stok.
 
-Status **Tersedia / Stok habis** di kartu menu tidak lagi diubah manual. Trigger database menghitung kelayakan stok dari resep utama dan resep varian: menu tersedia jika setidaknya satu konfigurasi aktif masih memiliki stok cukup untuk satu porsi. Menu tanpa bahan yang ditautkan ke resep dianggap tersedia. Kemasan khusus takeaway tidak mematikan menu untuk semua jenis layanan.
+Status **Tersedia / Stok habis** di kartu menu tidak lagi diubah manual. Trigger database menghitung kelayakan stok dari resep utama dan resep varian: menu tersedia jika setidaknya satu konfigurasi aktif masih memiliki stok cukup untuk satu porsi. Menu tanpa stok yang ditautkan ke resep dianggap tersedia. Kemasan khusus takeaway tidak mematikan menu untuk semua jenis layanan.
 
 ### 4.2 Kasir dan pesanan
 
 1. Kasir memilih dine-in/takeaway, menu, varian, add-on, jumlah, dan catatan.
-2. Bahan resep ditampilkan untuk permintaan khusus pelanggan. Bahan yang tidak dicentang masuk catatan dapur dan ID bahan yang dikecualikan dikirim ke RPC `create_order`.
+2. Komponen resep ditampilkan untuk permintaan khusus pelanggan. Stok yang tidak dicentang masuk catatan dapur dan ID stok yang dikecualikan dikirim ke RPC `create_order`.
 3. Database membuat snapshot item order dan komponen resep agar histori tidak berubah jika resep menu diedit kemudian.
 4. Takeaway dapat menambahkan biaya kemasan yang dikonfigurasi per menu; komponen/biayanya ikut order dan struk.
 5. Pembayaran menghitung subtotal, diskon, pajak, biaya layanan, pembulatan, jumlah dibayar, dan kembalian sesuai konfigurasi finance.
@@ -96,10 +96,10 @@ RPC utama yang perlu diperiksa saat mengubah payload order: `create_order`, `app
 
 ### 4.4 Inventory, pembelian, histori, dan opname
 
-- **Bahan & saldo stok:** master bahan dan saldo saat ini. `Koreksi saldo` menetapkan saldo fisik aktual untuk stok awal atau pembetulan hitung. Ini bukan transaksi pembelian.
+- **Stok & saldo stok:** master stok dan saldo saat ini. `Koreksi saldo` menetapkan saldo fisik aktual untuk stok awal atau pembetulan hitung. Ini bukan transaksi pembelian.
 - **Pembelian pemasok:** catat rencana pembelian, supplier, jumlah, dan harga; ubah ke status dipesan; terima seluruh/sebagian barang. Saldo dan rata-rata biaya stok berubah saat penerimaan dicatat.
-- **Histori pemakaian:** tabel komponen bahan yang tercatat untuk order terkonfirmasi, lengkap dengan order number, menu, pilihan varian/add-on, jumlah, dan estimasi biaya bahan. Pencarian berdasarkan nomor order.
-- **Stok opname:** buat sesi dengan snapshot saldo seluruh bahan stok aktif; catat hitungan fisik setiap item; simpan hitungan; selesaikan sesi untuk membuat movement selisih. Sistem menolak penyelesaian jika stok berubah sejak snapshot atau ada bahan yang belum dihitung.
+- **Histori pemakaian:** tabel komponen stok yang tercatat untuk order terkonfirmasi, lengkap dengan order number, menu, pilihan varian/add-on, jumlah, dan estimasi biaya stok. Pencarian berdasarkan nomor order.
+- **Stok opname:** buat sesi dengan snapshot saldo seluruh stok stok aktif; catat hitungan fisik setiap item; simpan hitungan; selesaikan sesi untuk membuat movement selisih. Sistem menolak penyelesaian jika stok berubah sejak snapshot atau ada stok yang belum dihitung.
 - Hasil opname masuk ke inventory movement dan memperbarui saldo melalui mekanisme stok yang tersedia.
 - Histori saat ini mengambil hingga 1.000 komponen terbaru di frontend. Jika volume besar, pindahkan pencarian/filter/paginasi ke RPC atau query server-side.
 
@@ -111,9 +111,9 @@ Detail definisi lengkap ada di migration. Tabel penting untuk orientasi:
 |---|---|---|
 | Akun dan multi-restoran | `profiles`, `restaurants`, `restaurant_members`, `roles`, `permissions`, `role_permissions`, `member_permission_overrides` | Pengguna, restoran, membership, role, dan izin. |
 | Menu | `menu_categories`, `menu_items`, `menu_variants`, `menu_addon_groups`, `menu_addons`, relasi item/add-on | Katalog dan konfigurasi harga. |
-| Resep | `inventory_items`, `menu_item_recipes`, `menu_recipe_components`, `menu_variant_recipe_components`, `menu_addon_recipe_components` | Kebutuhan bahan di menu, varian, dan add-on. |
+| Resep | `inventory_items`, `menu_item_recipes`, `menu_recipe_components`, `menu_variant_recipe_components`, `menu_addon_recipe_components` | Kebutuhan stok di menu, varian, dan add-on. |
 | Kemasan | `menu_item_packaging_components`, `order_item_packaging` | Kemasan takeaway, biaya jual, dan snapshot komponen per order. |
-| Inventory | `inventory_units`, `inventory_items`, `inventory_stock_balances`, `inventory_stock_movements`, `inventory_stock_adjustments` | Satuan, master bahan, saldo, ledger pergerakan, dan koreksi. |
+| Inventory | `inventory_units`, `inventory_items`, `inventory_stock_balances`, `inventory_stock_movements`, `inventory_stock_adjustments` | Satuan, master stok, saldo, ledger pergerakan, dan koreksi. |
 | Pembelian | `inventory_suppliers`, `inventory_purchases`, `inventory_purchase_items`, `inventory_purchase_receipts`, `inventory_purchase_receipt_items` | Order pemasok dan penerimaan bertahap. |
 | Opname | `inventory_stocktakes`, `inventory_stocktake_items` | Sesi opname, saldo snapshot, hitungan fisik, selisih. |
 | Order | `orders`, `order_items`, `order_item_variants`, `order_item_addons`, `order_item_recipe_components`, pembayaran dan status dapur | Transaksi utama serta snapshot detail. |
@@ -139,7 +139,7 @@ Detail definisi lengkap ada di migration. Tabel penting untuk orientasi:
 - Ikuti komponen dan gaya Material UI yang sudah ada; hindari menambah dependency tanpa kebutuhan jelas.
 - Pertahankan route SPA supaya sidebar tidak menyebabkan full page reload.
 - Perubahan permission harus konsisten antara frontend dan database; frontend visibility bukan pengganti RLS.
-- Untuk order dan stok, gunakan angka decimal dengan satuan yang jelas. Jangan membulatkan jumlah bahan sebelum menghitung pemakaian.
+- Untuk order dan stok, gunakan angka decimal dengan satuan yang jelas. Jangan membulatkan jumlah stok sebelum menghitung pemakaian.
 - Untuk aksi penyimpanan multi-entitas (menu, varian, resep), pikirkan partial failure dan kemungkinan data yatim. Urutkan simpan berdasarkan foreign key dan laporkan error yang bisa dipahami.
 - Label bisnis harus membedakan: pembelian/penerimaan barang, koreksi saldo, pemakaian penjualan, dan stok opname.
 - Setelah perubahan kode, jalankan `npm run build`. Jalankan test/lint tambahan bila diminta atau bila memang ditambahkan untuk task.
@@ -159,15 +159,15 @@ Pada 9 Desember 2026, perubahan terbaru mencakup:
 
 - Wizard pembuatan menu dengan langkah Resep & Kemasan.
 - Status ketersediaan yang dihitung dari saldo resep utama/varian melalui trigger database.
-- Histori penggunaan bahan per order, termasuk varian/add-on yang dipesan dan pencarian nomor order.
-- Stok opname: buat sesi, simpan hitungan per bahan, dan terapkan selisih.
+- Histori penggunaan stok per order, termasuk varian/add-on yang dipesan dan pencarian nomor order.
+- Stok opname: buat sesi, simpan hitungan per stok, dan terapkan selisih.
 - Pemisahan istilah koreksi saldo dengan pembelian pemasok.
-- Pilihan bahan yang tidak digunakan diteruskan ke RPC agar tidak tercatat sebagai pemakaian resep.
+- Pilihan stok yang tidak digunakan diteruskan ke RPC agar tidak tercatat sebagai pemakaian resep.
 
 ### Pembaruan 10 Desember 2026
 
 - Daftar **Stok**, **Histori Stok**, **Pembelian Stok**, dan **Stok Opname** dirapikan dengan hierarki tabel, pencarian, pagination, serta kartu ringkasan berikon.
-- Dialog tambah/edit bahan inventori, stok cepat, stok opname, pembelian, kategori, add-on, pilihan add-on, meja, undang karyawan, kelola akses, buat peran, pajak, biaya layanan, alasan pembatalan, dan produk diselaraskan dengan header berikon dan form yang lebih ringkas. Kartu statistik Kategori/Add-on/Pembelian/Opname memiliki ikon; ringkasan Meja/Karyawan juga memakai ikon.
+- Dialog tambah/edit stok inventori, stok cepat, stok opname, pembelian, kategori, add-on, pilihan add-on, meja, undang karyawan, kelola akses, buat peran, pajak, biaya layanan, alasan pembatalan, dan produk diselaraskan dengan header berikon dan form yang lebih ringkas. Kartu statistik Kategori/Add-on/Pembelian/Opname memiliki ikon; ringkasan Meja/Karyawan juga memakai ikon.
 - Dialog Edit Menu sebelumnya diperbaiki agar tidak menghasilkan heading HTML bersarang (`h6` di dalam `h2`). Judul dialog yang memuat layout kompleks menggunakan elemen `div`.
 - QR meja yang dinonaktifkan mencabut sesi QR aktif melalui trigger `revoke_disabled_table_qr_sessions`; menu publik dan order yang memakai token lama ditolak karena sesi tidak lagi aktif. Migration lokal: `supabase/migrations/20261210120000_revoke_qr_sessions_for_disabled_tables.sql`; sudah diterapkan ke Supabase project `gbqtrkrtbduaxvwkbggk`.
 - Cetak QR tidak lagi mencetak kalimat petunjuk maupun URL mentah; URL tetap tertanam dalam QR. Dialog preview masih menyimpan kontrol salin/buka link.
@@ -184,7 +184,7 @@ Build frontend terakhir pada sesi implementasi ini berhasil (`npm run build`). K
 2. **Paginasi histori:** UI saat ini membatasi komponen terbaru sampai 1.000 baris; kebutuhan histori jangka panjang sebaiknya memakai pencarian/paginasi server-side.
 3. **Stok add-on/kemasan:** status ketersediaan produk umum mengevaluasi resep utama dan resep varian. Add-on opsional dan kemasan layanan memiliki availability yang lebih spesifik; validasi stoknya perlu dipastikan saat order dibuat/diterima, tanpa membuat menu dine-in habis hanya karena kemasan takeaway kosong.
 4. **Kuantitas besar dan persaingan checkout:** status menu menunjukkan kemampuan menyediakan minimal satu konfigurasi/porsi. Pastikan RPC mencegah oversell saat beberapa kasir mengonfirmasi order bersamaan atau jumlah order melebihi saldo.
-5. **Flow pembayaran, pembatalan dan refund:** pastikan pergerakan stok sesuai aturan bisnis (kapan bahan benar-benar dianggap terpakai dan kapan harus dikembalikan).
+5. **Flow pembayaran, pembatalan dan refund:** pastikan pergerakan stok sesuai aturan bisnis (kapan stok benar-benar dianggap terpakai dan kapan harus dikembalikan).
 6. **Privilege database:** saat menjalankan advisor Supabase, ada temuan keamanan pada objek yang telah ada sebelumnya (termasuk view `v_kitchen_display` bertipe SECURITY DEFINER dan berbagai RPC SECURITY DEFINER). Audit terpisah diperlukan; jangan mengubah RPC guest QR atau operasional tanpa memahami kebutuhan dan kebijakan RLS.
 
 ## 10. Cara memulai sesi pengembangan baru

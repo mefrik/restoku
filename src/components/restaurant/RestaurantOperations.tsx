@@ -8,6 +8,9 @@ import {
 } from "react";
 import {
   Alert,
+  Accordion,
+  AccordionDetails,
+  AccordionSummary,
   Avatar,
   Badge,
   Box,
@@ -23,7 +26,9 @@ import {
   DialogTitle,
   Checkbox,
   Divider,
+  Drawer,
   FormControl,
+  Fab,
   IconButton,
   InputLabel,
   MenuItem,
@@ -35,6 +40,7 @@ import {
   Typography,
 } from "@mui/material";
 import AddRoundedIcon from "@mui/icons-material/AddRounded";
+import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
 import RemoveRoundedIcon from "@mui/icons-material/RemoveRounded";
 import SearchRoundedIcon from "@mui/icons-material/SearchRounded";
 import RestaurantRoundedIcon from "@mui/icons-material/RestaurantRounded";
@@ -48,9 +54,15 @@ import RoomServiceRoundedIcon from "@mui/icons-material/RoomServiceRounded";
 import DoneAllRoundedIcon from "@mui/icons-material/DoneAllRounded";
 import HourglassTopRoundedIcon from "@mui/icons-material/HourglassTopRounded";
 import CancelRoundedIcon from "@mui/icons-material/CancelRounded";
+import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
+import Slide, { type SlideProps } from "@mui/material/Slide";
 import { supabase } from "../../lib/supabase";
 import { useAuth } from "../../contexts/AuthContext";
 import { useListPagination } from "../common/useListPagination";
+
+const CartDrawerSlide = (props: SlideProps) => (
+  <Slide {...props} direction="left" />
+);
 
 type MenuProduct = {
   id: string;
@@ -103,6 +115,14 @@ type ChargeConfig = {
   is_default: boolean;
   is_active: boolean;
 };
+const PAYMENT_METHOD_OPTIONS = [
+  ["cash", "Tunai"],
+  ["bank_transfer", "Transfer"],
+  ["qris", "QRIS"],
+  ["e_wallet", "E-wallet"],
+  ["cryptocurrency", "Cryptocurrency"],
+] as const;
+const DEFAULT_CASH_SUGGESTIONS = [20000, 50000, 100000];
 type CartLine = {
   key: string;
   item: MenuProduct;
@@ -787,6 +807,8 @@ const RestaurantOperations = ({
   const [taxConfig, setTaxConfig] = useState<TaxConfig | null>(null);
   const [chargeConfig, setChargeConfig] = useState<ChargeConfig | null>(null);
   const [roundingIncrement, setRoundingIncrement] = useState(1);
+  const [enabledPaymentMethods, setEnabledPaymentMethods] = useState<string[]>(PAYMENT_METHOD_OPTIONS.map(([value]) => value));
+  const [cashReceivedSuggestions, setCashReceivedSuggestions] = useState<number[]>(DEFAULT_CASH_SUGGESTIONS);
   const [receiptSettings, setReceiptSettings] = useState<{
     receipt_header: string | null;
     receipt_footer: string | null;
@@ -794,7 +816,6 @@ const RestaurantOperations = ({
   }>({ receipt_header: null, receipt_footer: null, receipt_image_url: null });
   const [receiptSettingsLoaded, setReceiptSettingsLoaded] = useState(false);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
-  const [confirmPaymentOpen, setConfirmPaymentOpen] = useState(false);
   const orderIdempotencyKey = useRef<string | null>(null);
   const directPaymentIdempotencyKey = useRef<string | null>(null);
   const [cart, setCart] = useState<CartLine[]>(() => {
@@ -854,6 +875,7 @@ const RestaurantOperations = ({
   const [selectedQuantity, setSelectedQuantity] = useState(1);
   const [selectedStockCapacity, setSelectedStockCapacity] = useState<number | null>(null);
   const [cartStockCapacities, setCartStockCapacities] = useState<Record<string, number>>({});
+  const [cartExpanded, setCartExpanded] = useState(false);
   const [posWide, setPosWide] = useState(false);
   const posGridRef = useRef<HTMLDivElement>(null);
   const [variants, setVariants] = useState<MenuVariant[]>([]);
@@ -963,7 +985,7 @@ const RestaurantOperations = ({
           .order("sort_order", { ascending: true }),
         supabase
           .from("restaurant_settings")
-          .select("require_table_for_dine_in, rounding_increment")
+          .select("require_table_for_dine_in, rounding_increment, enabled_payment_methods, cash_received_suggestions")
           .eq("restaurant_id", restaurantId)
           .maybeSingle(),
         supabase
@@ -1023,6 +1045,10 @@ const RestaurantOperations = ({
         setRoundingIncrement(
           Number(settingsResult.data?.rounding_increment ?? 1),
         );
+        if (Array.isArray(settingsResult.data?.enabled_payment_methods))
+          setEnabledPaymentMethods([...new Set(["cash", ...settingsResult.data.enabled_payment_methods])]);
+        if (Array.isArray(settingsResult.data?.cash_received_suggestions))
+          setCashReceivedSuggestions(settingsResult.data.cash_received_suggestions.map(Number).filter((amount: number) => Number.isFinite(amount) && amount > 0));
       }
       if (!taxResult.error) setTaxConfig(taxResult.data);
       if (!chargeResult.error) setChargeConfig(chargeResult.data);
@@ -1461,16 +1487,6 @@ const RestaurantOperations = ({
     };
   }, [mode, restaurantId, loadOrders]);
 
-  useEffect(() => {
-    const element = posGridRef.current;
-    if (!element || mode !== "pos") return;
-    const observer = new ResizeObserver(([entry]) =>
-      setPosWide(entry.contentRect.width >= 1050),
-    );
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [mode]);
-
   const filteredProducts = useMemo(
     () =>
       products.filter(
@@ -1599,9 +1615,19 @@ const RestaurantOperations = ({
     return [...batches.entries()].sort(([left], [right]) => left - right);
   }, [orderItems]);
 
+  useEffect(() => {
+    const element = posGridRef.current;
+    if (!element || mode !== "pos") return;
+    const observer = new ResizeObserver(([entry]) =>
+      setPosWide(entry.contentRect.width >= 960),
+    );
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [mode]);
+
   const openProduct = async (item: MenuProduct) => {
     setSaving(true);
-    const [variantResult, linkResult, stockOptionResult] = await Promise.all([
+    const [variantResult, linkResult, stockOptionResult, ingredientResult] = await Promise.all([
       supabase
         .from("menu_variants")
         .select("id, name, price, is_default, image_url")
@@ -1615,25 +1641,21 @@ const RestaurantOperations = ({
         .eq("restaurant_id", restaurantId)
         .eq("menu_item_id", item.id),
       supabase.rpc("get_order_menu_stock_options", { p_restaurant_id: restaurantId, p_menu_item_id: item.id }),
+      supabase.rpc("get_order_menu_ingredients", {
+        p_restaurant_id: restaurantId,
+        p_menu_item_id: item.id,
+      }),
     ]);
-    if (variantResult.error || linkResult.error || stockOptionResult.error) {
+    if (variantResult.error || linkResult.error || stockOptionResult.error || ingredientResult.error) {
       setNotice({
         message:
           variantResult.error?.message ??
           linkResult.error?.message ??
           stockOptionResult.error?.message ??
+          ingredientResult.error?.message ??
           "Gagal memuat opsi menu.",
         type: "error",
       });
-      setSaving(false);
-      return;
-    }
-    const { data: ingredientRows, error: ingredientError } = await supabase.rpc(
-      "get_order_menu_ingredients",
-      { p_restaurant_id: restaurantId, p_menu_item_id: item.id },
-    );
-    if (ingredientError) {
-      setNotice({ message: ingredientError.message, type: "error" });
       setSaving(false);
       return;
     }
@@ -1671,10 +1693,63 @@ const RestaurantOperations = ({
       }));
     }
     const availableVariants = variantResult.data ?? [];
+    const loadedIngredients = (ingredientResult.data ?? []) as RecipeIngredient[];
+    if (!availableVariants.length && !loadedGroups.length && !loadedIngredients.length) {
+      try {
+        const capacity = await getMenuCapacity(
+          { item, variantId: null, addons: [], excludedIngredientIds: [] },
+          [...cart, ...orderAdditionCart],
+        );
+        if (capacity < 1) {
+          setNotice({ message: `${item.name} sedang habis.`, type: "error" });
+          setSaving(false);
+          return;
+        }
+        const quickLine: CartLine = {
+          key: crypto.randomUUID(),
+          item,
+          quantity: 1,
+          variantId: null,
+          variantName: null,
+          unitPrice: Number(item.base_price),
+          addons: [],
+          notes: "",
+          excludedIngredientIds: [],
+        };
+        const appendQuickLine = (current: CartLine[]) => {
+          const existingLine = current.find(
+            (line) =>
+              line.item.id === item.id &&
+              line.variantId === null &&
+              line.addons.length === 0 &&
+              line.excludedIngredientIds.length === 0 &&
+              !line.notes,
+          );
+          return existingLine
+            ? current.map((line) =>
+                line.key === existingLine.key
+                  ? { ...line, quantity: line.quantity + 1 }
+                  : line,
+              )
+            : [...current, quickLine];
+        };
+        if (addToOrderTarget)
+          setOrderAdditionCart(appendQuickLine);
+        else setCart(appendQuickLine);
+        setSaving(false);
+        return;
+      } catch (error) {
+        setNotice({
+          message: error instanceof Error ? error.message : "Stok menu gagal diperiksa.",
+          type: "error",
+        });
+        setSaving(false);
+        return;
+      }
+    }
     setProductDialog(item);
     setVariants(availableVariants);
     setSelectedVariantId("");
-    const loadedIngredients = (ingredientRows ?? []) as RecipeIngredient[];
     setRecipeIngredients(loadedIngredients);
     setExcludedIngredientIds([]);
     setAddonGroups(loadedGroups);
@@ -1724,7 +1799,10 @@ const RestaurantOperations = ({
     });
   };
 
-  const getMenuCapacity = async (line: Pick<CartLine, "item" | "variantId" | "addons" | "excludedIngredientIds">, reservedLines: CartLine[] = []) => {
+  const getMenuCapacity = async (
+    line: Pick<CartLine, "item" | "variantId" | "addons" | "excludedIngredientIds">,
+    reservedLines: Array<Pick<CartLine, "item" | "variantId" | "addons" | "excludedIngredientIds" | "quantity">> = [],
+  ) => {
     const { data, error } = await supabase.rpc("get_order_menu_stock_capacity", {
       p_restaurant_id: restaurantId,
       p_menu_item_id: line.item.id,
@@ -1737,21 +1815,54 @@ const RestaurantOperations = ({
     return Number(data ?? 0);
   };
 
+  const stockCapacitySignature = JSON.stringify(
+    [...cart, ...orderAdditionCart].map((line) => ({
+      key: line.key,
+      itemId: line.item.id,
+      quantity: line.quantity,
+      variantId: line.variantId,
+      addonIds: line.addons.map((addon) => addon.id),
+      excludedIngredientIds: line.excludedIngredientIds,
+    })),
+  );
+  const stockCapacityLines = useMemo(() => {
+    const rows = JSON.parse(stockCapacitySignature) as Array<{
+      key: string;
+      itemId: string;
+      quantity: number;
+      variantId: string | null;
+      addonIds: string[];
+      excludedIngredientIds: string[];
+    }>;
+    return rows.map((line) => ({
+      key: line.key,
+      quantity: line.quantity,
+      item: { id: line.itemId } as MenuProduct,
+      variantId: line.variantId,
+      addons: line.addonIds.map((id) => ({ id }) as AddonOption),
+      excludedIngredientIds: line.excludedIngredientIds,
+    }));
+  }, [stockCapacitySignature]);
+
   useEffect(() => {
     let active = true;
     if (!productDialog) { setSelectedStockCapacity(null); return () => { active = false; }; }
     const variant = variants.find((entry) => entry.id === selectedVariantId);
     const addons = addonGroups.flatMap((group) => (selectedAddonIds[group.id] ?? []).map((id) => group.options.find((option) => option.id === id)).filter((option): option is AddonOption => Boolean(option)));
-    void getMenuCapacity({ item: productDialog, variantId: variant?.id ?? null, addons, excludedIngredientIds }, [...cart, ...orderAdditionCart]).then((capacity) => { if (active) setSelectedStockCapacity(capacity); }).catch(() => { if (active) setSelectedStockCapacity(0); });
+    void getMenuCapacity({ item: productDialog, variantId: variant?.id ?? null, addons, excludedIngredientIds }, stockCapacityLines).then((capacity) => { if (active) setSelectedStockCapacity(capacity); }).catch(() => { if (active) setSelectedStockCapacity(0); });
     return () => { active = false; };
-  }, [productDialog?.id, selectedVariantId, selectedAddonIds, excludedIngredientIds, restaurantId, cart, orderAdditionCart]);
+  }, [productDialog?.id, selectedVariantId, selectedAddonIds, excludedIngredientIds, restaurantId, stockCapacityLines]);
 
   useEffect(() => {
     let active = true;
-    const lines = [...cart, ...orderAdditionCart];
-    void Promise.all(lines.map(async (line) => [line.key, await getMenuCapacity(line, lines.filter((other) => other.key !== line.key)).catch(() => 0)] as const)).then((entries) => { if (active) setCartStockCapacities(Object.fromEntries(entries)); });
+    void Promise.all(stockCapacityLines.map(async (line) => [
+      line.key,
+      await getMenuCapacity(line, stockCapacityLines.filter((other) => other.key !== line.key)).catch(() => 0),
+    ] as const)).then((entries) => {
+      if (active) setCartStockCapacities(Object.fromEntries(entries));
+    });
     return () => { active = false; };
-  }, [cart, orderAdditionCart, restaurantId]);
+  }, [stockCapacityLines, restaurantId]);
 
   const addConfiguredProduct = async () => {
     if (!productDialog) return;
@@ -1863,22 +1974,13 @@ const RestaurantOperations = ({
       paymentMethod === "cash" &&
       Number(cashReceived) < checkoutTotal
     ) {
-      setConfirmPaymentOpen(false);
       setCheckoutError(
         "Uang yang dibayar pelanggan kurang dari total pesanan.",
       );
       return;
     }
-    if (!customerName.trim()) {
-      setNotice({
-        message: "Nama pelanggan wajib diisi untuk setiap pesanan.",
-        type: "error",
-      });
-      return;
-    }
     if (!cart.length || !user) return;
     setCheckoutError("");
-    setConfirmPaymentOpen(false);
     setSaving(true);
     setNotice(null);
     const { data: latestAvailability, error: availabilityError } =
@@ -1977,7 +2079,7 @@ const RestaurantOperations = ({
         restaurantPhone,
         orderNumber: order.order_number,
         invoiceNumber: order.invoice_number,
-        customerName: customerName.trim(),
+        customerName: customerName.trim() || "Pelanggan Umum",
         serviceType,
         tableName:
           serviceType === "dine_in"
@@ -1997,7 +2099,7 @@ const RestaurantOperations = ({
                   .filter((row) => row.menu_item_id === line.item.id)
                   .map(
                     (row) =>
-                      `Kemasan: ${row.packaging_name} (${Number(row.quantity)} × ${rupiah(Number(row.unit_price))})`,
+                      `Kemasan: ${row.packaging_name} · ${rupiah(Number(row.quantity) * Number(row.unit_price))}/porsi`,
                   )
               : []),
           ],
@@ -2060,6 +2162,7 @@ const RestaurantOperations = ({
     orderIdempotencyKey.current = null;
     directPaymentIdempotencyKey.current = null;
     setCart([]);
+    setCartExpanded(false);
     setCheckoutOpen(false);
     setCashReceived("");
     setTableId("");
@@ -2321,6 +2424,7 @@ const RestaurantOperations = ({
                 debit_card: "Kartu debit",
                 credit_card: "Kartu kredit",
                 e_wallet: "Dompet digital",
+                cryptocurrency: "Cryptocurrency",
               })[method] ?? method,
           )
           .join(", ") || null,
@@ -2333,6 +2437,7 @@ const RestaurantOperations = ({
             debit_card: "Kartu debit",
             credit_card: "Kartu kredit",
             e_wallet: "Dompet digital",
+            cryptocurrency: "Cryptocurrency",
           }[payment.method] ?? payment.method,
         amount: payment.amount,
       })),
@@ -2353,7 +2458,7 @@ const RestaurantOperations = ({
           ),
           ...item.packaging.map(
             (component) =>
-              `Kemasan: ${component.packaging_name} (${Number(component.quantity)} × ${rupiah(Number(component.unit_price))})`,
+              `Kemasan: ${component.packaging_name} · ${rupiah(Number(component.quantity) * Number(component.unit_price))}/porsi`,
           ),
         ],
         notes: item.notes,
@@ -2628,7 +2733,7 @@ const RestaurantOperations = ({
           }}
         >
           <Box
-            sx={{ minWidth: 0, display: "grid", gap: 2, alignContent: "start" }}
+            sx={{ minWidth: 0, display: "grid", gap: 2, alignContent: "start", pb: posWide ? 0 : 11 }}
           >
             <Card
               elevation={0}
@@ -2827,7 +2932,7 @@ const RestaurantOperations = ({
                         >
                           <CardActionArea
                             component="button"
-                            disabled={!product.is_available}
+                            disabled={!product.is_available || saving}
                             onClick={() => void openProduct(product)}
                             sx={{
                               height: "100%",
@@ -3003,26 +3108,92 @@ const RestaurantOperations = ({
             </Card>
           </Box>
 
+          <Fab
+            color="primary"
+            variant="extended"
+            aria-label={`Buka keranjang, ${cart.reduce((count, line) => count + line.quantity, 0)} item`}
+            onClick={() => setCartExpanded(true)}
+            sx={{
+              display: posWide || cartExpanded ? "none" : "inline-flex",
+              position: "fixed",
+              right: { xs: 16, sm: 24, md: 32 },
+              bottom: "calc(env(safe-area-inset-bottom) + 16px)",
+              zIndex: 1200,
+              px: 2,
+              boxShadow: "0 6px 20px rgba(88, 51, 20, .28)",
+            }}
+          >
+            <Badge
+              badgeContent={cart.reduce((count, line) => count + line.quantity, 0)}
+              color="error"
+              max={99}
+              sx={{ mr: 1.25 }}
+            >
+              <ShoppingBagOutlinedIcon />
+            </Badge>
+            Keranjang
+          </Fab>
+          <Drawer
+            anchor="right"
+            variant={posWide ? "permanent" : "temporary"}
+            open={posWide || cartExpanded}
+            onClose={() => setCartExpanded(false)}
+            ModalProps={{ keepMounted: true }}
+            slots={{ transition: CartDrawerSlide }}
+            sx={{
+              width: posWide ? 360 : 0,
+              flexShrink: 0,
+              "& .MuiDrawer-paper": {
+                boxSizing: "border-box",
+                width: posWide ? 360 : "min(100vw, 480px)",
+                maxWidth: "100vw",
+                height: posWide ? "calc(100dvh - 128px)" : "100dvh",
+                top: posWide ? 104 : 0,
+                position: posWide ? "sticky" : "fixed",
+                overflow: "hidden",
+                border: 0,
+                borderRadius: posWide ? 3 : "20px 0 0 20px",
+                bgcolor: "transparent",
+                boxShadow: posWide ? "none" : "-8px 0 28px rgba(35,28,22,.16)",
+              },
+            }}
+          >
           <Card
             elevation={0}
+            role={!posWide ? "dialog" : undefined}
+            aria-modal={!posWide ? true : undefined}
+            aria-label={!posWide ? "Keranjang pesanan" : undefined}
             sx={{
-              border: "1px solid #e8e3dd",
-              borderRadius: 3,
-              position: posWide ? "sticky" : "static",
-              top: 104,
+              height: "100%",
+              border: posWide ? "1px solid #e8e3dd" : 0,
+              borderRadius: posWide ? 3 : "20px 0 0 20px",
+              display: "flex",
+              flexDirection: "column",
               overflow: "hidden",
             }}
           >
-            <CardContent sx={{ p: 0 }}>
+            <CardContent
+              sx={{
+                p: 0,
+                flex: 1,
+                minHeight: 0,
+                overflowY: "auto",
+                pb: posWide ? 0 : "env(safe-area-inset-bottom)",
+              }}
+            >
               <Box
                 sx={{
                   px: 2,
-                  py: 1.8,
+                  pt: posWide ? 1.8 : "calc(env(safe-area-inset-top) + 12px)",
+                  pb: 1.8,
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "space-between",
                   bgcolor: "#fbf8f4",
                   borderBottom: "1px solid #eee6de",
+                  position: "sticky",
+                  top: 0,
+                  zIndex: 2,
                 }}
               >
                 <Stack
@@ -3097,7 +3268,7 @@ const RestaurantOperations = ({
                 <Stack
                   spacing={0}
                   sx={{
-                    maxHeight: posWide ? "calc(100vh - 475px)" : 420,
+                    maxHeight: posWide ? "calc(100vh - 475px)" : "min(42dvh, 420px)",
                     minHeight: 100,
                     overflow: "auto",
                     px: 1.5,
@@ -3200,6 +3371,16 @@ const RestaurantOperations = ({
                                   - {addon.name}
                                   {Number(addon.price_delta) > 0 &&
                                     ` (+Rp. ${Number(addon.price_delta).toLocaleString("id-ID")})`}
+                                </Typography>
+                              ))}
+                            </Box>
+                          )}
+                          {serviceType === "takeaway" && takeawayPackaging.some((row) => row.menu_item_id === line.item.id) && (
+                            <Box sx={{ mt: 0.25 }}>
+                              <Typography variant="caption" sx={{ display: "block", fontWeight: 750, color: "#51483f" }}>Kemasan takeaway:</Typography>
+                              {takeawayPackaging.filter((row) => row.menu_item_id === line.item.id).map((row) => (
+                                <Typography key={row.inventory_item_id} variant="caption" color="text.secondary" sx={{ display: "block", pl: 0.5 }}>
+                                  - {row.packaging_name} · {rupiah(Number(row.quantity) * Number(row.unit_price))}/porsi
                                 </Typography>
                               ))}
                             </Box>
@@ -3369,8 +3550,7 @@ const RestaurantOperations = ({
                   )}
                   <TextField
                     size="small"
-                    required
-                    label="Nama pelanggan"
+                    label="Nama pelanggan (opsional)"
                     value={customerName}
                     onChange={(event) => setCustomerName(event.target.value)}
                   />
@@ -3468,7 +3648,6 @@ const RestaurantOperations = ({
                     variant="contained"
                     disabled={
                       !cart.length ||
-                      !customerName.trim() ||
                       unavailableCartLines.length > 0 ||
                       saving ||
                       (serviceType === "dine_in" && requireTable && !tableId)
@@ -3476,6 +3655,7 @@ const RestaurantOperations = ({
                     onClick={() => {
                       setPaymentMethod("cash");
                       setCashReceived("");
+                      setCheckoutError("");
                       setCheckoutOpen(true);
                     }}
                     sx={{ borderRadius: 2.25, minHeight: 52, fontWeight: 850 }}
@@ -3488,7 +3668,6 @@ const RestaurantOperations = ({
                       variant="outlined"
                       disabled={
                         !cart.length ||
-                        !customerName.trim() ||
                         unavailableCartLines.length > 0 ||
                         saving ||
                         (requireTable && !tableId)
@@ -3509,6 +3688,7 @@ const RestaurantOperations = ({
               </Box>
             </CardContent>
           </Card>
+          </Drawer>
         </Box>
 
         <Dialog
@@ -3667,7 +3847,7 @@ const RestaurantOperations = ({
                                     color="text.secondary"
                                     sx={{ display: "block", pl: 0.5 }}
                                   >
-                                    - {row.packaging_name} · {Number(row.quantity)} × {rupiah(Number(row.unit_price))}
+                                    - {row.packaging_name} · {rupiah(Number(row.quantity) * Number(row.unit_price))}/porsi
                                   </Typography>
                                 ))}
                             </Box>
@@ -3709,6 +3889,27 @@ const RestaurantOperations = ({
                     Rincian pembayaran
                   </Typography>
                   <Stack spacing={1.1}>
+                    <Box
+                      sx={{
+                        p: 1.5,
+                        borderRadius: 2.5,
+                        background:
+                          "linear-gradient(120deg,#fff5e9 0%,#ffefd9 100%)",
+                        border: "1px solid #f2dfc7",
+                      }}
+                    >
+                      <Typography
+                        variant="caption"
+                        sx={{ display: "block", color: "#8b4b19", fontWeight: 750 }}
+                      >
+                        Tagihan Pelanggan
+                      </Typography>
+                      <Typography
+                        sx={{ mt: 0.25, fontSize: 24, lineHeight: 1.2, fontWeight: 950, color: "#a64b0b" }}
+                      >
+                        {rupiah(checkoutTotal)}
+                      </Typography>
+                    </Box>
                     <Stack
                       direction="row"
                       sx={{ justifyContent: "space-between" }}
@@ -3766,12 +3967,12 @@ const RestaurantOperations = ({
                         alignItems: "center",
                       }}
                     >
-                      <Typography sx={{ fontWeight: 850 }}>
+                      <Typography variant="body2" sx={{ fontWeight: 700, color: "text.secondary" }}>
                         Grand Total
                       </Typography>
                       <Typography
-                        variant="h5"
-                        sx={{ fontWeight: 950, color: "#a64b0b" }}
+                        variant="body1"
+                        sx={{ fontWeight: 800, color: "text.primary" }}
                       >
                         {rupiah(checkoutTotal)}
                       </Typography>
@@ -3782,38 +3983,53 @@ const RestaurantOperations = ({
                   <Typography sx={{ fontWeight: 850, mb: 1 }}>
                     Metode pembayaran
                   </Typography>
-                  <FormControl fullWidth>
-                    <InputLabel id="direct-payment-method">
-                      Pilih metode
-                    </InputLabel>
-                    <Select
-                      labelId="direct-payment-method"
-                      label="Pilih metode"
-                      value={paymentMethod}
-                      onChange={(event) => {
-                        directPaymentIdempotencyKey.current = null;
-                        setPaymentMethod(event.target.value);
-                        setCheckoutError("");
-                      }}
-                      sx={{ borderRadius: 2.5, minHeight: 54 }}
-                    >
-                      <MenuItem value="cash">Tunai</MenuItem>
-                      <MenuItem value="bank_transfer">Transfer bank</MenuItem>
-                      <MenuItem value="qris">QRIS</MenuItem>
-                      <MenuItem value="debit_card">Kartu debit</MenuItem>
-                      <MenuItem value="credit_card">Kartu kredit</MenuItem>
-                      <MenuItem value="e_wallet">Dompet digital</MenuItem>
-                    </Select>
-                  </FormControl>
+                  <Box sx={{ display: "grid", gridTemplateColumns: { xs: "repeat(2, minmax(0, 1fr))", sm: "repeat(3, minmax(0, 1fr))" }, gap: 0.75 }}>
+                    {PAYMENT_METHOD_OPTIONS.filter(([value]) => enabledPaymentMethods.includes(value)).map(([value, label]) => (
+                      <Button
+                        key={value}
+                        size="small"
+                        variant={paymentMethod === value ? "contained" : "outlined"}
+                        aria-pressed={paymentMethod === value}
+                        onClick={() => {
+                          directPaymentIdempotencyKey.current = null;
+                          setPaymentMethod(value);
+                          setCashReceived("");
+                          setCheckoutError("");
+                        }}
+                        sx={{ minHeight: 42, px: 0.75, whiteSpace: "nowrap" }}
+                      >
+                        {label}
+                      </Button>
+                    ))}
+                  </Box>
                 </Box>
                 {paymentMethod === "cash" && (
                   <Card
                     variant="outlined"
                     sx={{ p: 2, borderRadius: 3, bgcolor: "#fbfdfb" }}
                   >
+                    <Typography variant="body2" sx={{ mb: 0.75, fontWeight: 750 }}>
+                      Nominal diterima
+                    </Typography>
+                    <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75, mb: 1 }}>
+                      {[...new Set([checkoutTotal, ...cashReceivedSuggestions])].map((amount) => (
+                        <Button
+                          key={amount}
+                          size="small"
+                          variant={Number(cashReceived) === amount ? "contained" : "outlined"}
+                          onClick={() => {
+                            setCashReceived(String(amount));
+                            setCheckoutError("");
+                          }}
+                          sx={{ minHeight: 36, flex: "1 1 110px", minWidth: 0, borderRadius: 5, px: 1, whiteSpace: "nowrap" }}
+                        >
+                          {amount === checkoutTotal ? "Uang pas" : rupiah(amount)}
+                        </Button>
+                      ))}
+                    </Box>
                     <TextField
                       fullWidth
-                      label="Uang diterima"
+                      label="Atau masukkan nominal lain"
                       value={formatCashInput(cashReceived)}
                       onChange={(event) => {
                         setCashReceived(event.target.value.replace(/\D/g, ""));
@@ -3838,6 +4054,10 @@ const RestaurantOperations = ({
                         <strong>
                           {rupiah(Number(cashReceived) - checkoutTotal)}
                         </strong>
+                      </Alert>
+                    ) : Number(cashReceived) > 0 ? (
+                      <Alert severity="warning" sx={{ mt: 1.5, borderRadius: 2 }}>
+                        Kurang {rupiah(checkoutTotal - Number(cashReceived))}
                       </Alert>
                     ) : (
                       <Typography
@@ -3883,138 +4103,11 @@ const RestaurantOperations = ({
                   return;
                 }
                 setCheckoutError("");
-                setConfirmPaymentOpen(true);
+                void submitOrder(true);
               }}
               sx={{ minHeight: 50, px: 3, borderRadius: 2, fontWeight: 850 }}
             >
-              Periksa &amp; lanjutkan
-            </Button>
-          </DialogActions>
-        </Dialog>
-        <Dialog
-          open={confirmPaymentOpen}
-          onClose={() => !saving && setConfirmPaymentOpen(false)}
-          fullWidth
-          maxWidth="xs"
-        >
-          <DialogTitle sx={{ fontWeight: 850 }}>
-            Konfirmasi pembayaran
-          </DialogTitle>
-          <DialogContent>
-            <Stack spacing={1.25} sx={{ pt: 1 }}>
-              <Alert severity="info">
-                Pastikan detail pesanan dan pembayaran sudah benar sebelum
-                disimpan.
-              </Alert>
-              <Stack
-                spacing={1.25}
-                sx={{
-                  p: 2,
-                  border: "1px solid #eee6de",
-                  borderRadius: 2.5,
-                  bgcolor: "#fcfbf9",
-                }}
-              >
-                <Stack
-                  direction="row"
-                  sx={{
-                    justifyContent: "space-between",
-                    alignItems: "baseline",
-                    gap: 2,
-                  }}
-                >
-                  <Typography color="text.secondary">Grand Total</Typography>
-                  <Typography
-                    sx={{
-                      fontWeight: 900,
-                      textAlign: "right",
-                      color: "#a64b0b",
-                    }}
-                  >
-                    {rupiah(checkoutTotal)}
-                  </Typography>
-                </Stack>
-                <Stack
-                  direction="row"
-                  sx={{
-                    justifyContent: "space-between",
-                    alignItems: "baseline",
-                    gap: 2,
-                  }}
-                >
-                  <Typography color="text.secondary">Metode</Typography>
-                  <Typography sx={{ fontWeight: 750, textAlign: "right" }}>
-                    {paymentMethod === "cash"
-                      ? "Tunai"
-                      : paymentMethod === "bank_transfer"
-                        ? "Transfer bank"
-                        : paymentMethod === "debit_card"
-                          ? "Kartu debit"
-                          : paymentMethod === "credit_card"
-                            ? "Kartu kredit"
-                            : paymentMethod === "e_wallet"
-                              ? "Dompet digital"
-                              : "QRIS"}
-                  </Typography>
-                </Stack>
-                {paymentMethod === "cash" && (
-                  <>
-                    <Stack
-                      direction="row"
-                      sx={{
-                        justifyContent: "space-between",
-                        alignItems: "baseline",
-                        gap: 2,
-                      }}
-                    >
-                      <Typography color="text.secondary">
-                        Uang diterima
-                      </Typography>
-                      <Typography sx={{ fontWeight: 750, textAlign: "right" }}>
-                        {rupiah(Number(cashReceived))}
-                      </Typography>
-                    </Stack>
-                    <Divider />
-                    <Stack
-                      direction="row"
-                      sx={{
-                        justifyContent: "space-between",
-                        alignItems: "baseline",
-                        gap: 2,
-                      }}
-                    >
-                      <Typography color="text.secondary">Kembalian</Typography>
-                      <Typography
-                        sx={{
-                          fontWeight: 850,
-                          textAlign: "right",
-                          color: "success.dark",
-                        }}
-                      >
-                        {rupiah(
-                          Math.max(0, Number(cashReceived) - checkoutTotal),
-                        )}
-                      </Typography>
-                    </Stack>
-                  </>
-                )}
-              </Stack>
-            </Stack>
-          </DialogContent>
-          <DialogActions>
-            <Button
-              onClick={() => setConfirmPaymentOpen(false)}
-              disabled={saving}
-            >
-              Periksa lagi
-            </Button>
-            <Button
-              variant="contained"
-              color="success"
-              disabled={saving}
-              onClick={() => void submitOrder(true)}
-            >
-              {saving ? "Menyimpan..." : "Konfirmasi & bayar"}
+              {saving ? "Memproses pesanan…" : "Konfirmasi & bayar"}
             </Button>
           </DialogActions>
         </Dialog>
@@ -4348,8 +4441,8 @@ const RestaurantOperations = ({
               })}
               {visibleRecipeIngredients.length > 0 && (
                 <Box>
-                  <Typography sx={{ mb: 0.4, fontWeight: 800 }}>Bahan menu</Typography>
-                  <Typography variant="caption" color="text.secondary">Semua bahan terpilih. Hilangkan centang jika pelanggan meminta tanpa bahan tersebut.</Typography>
+                  <Typography sx={{ mb: 0.4, fontWeight: 800 }}>Komposisi</Typography>
+                  <Typography variant="caption" color="text.secondary">Semua komponen terpilih. Hilangkan centang jika pelanggan meminta tanpa komponen tersebut.</Typography>
                   <Stack spacing={0.65} sx={{ mt: 0.8 }}>
                     {visibleRecipeIngredients.map((ingredient) => {
                       const included = !excludedIngredientIds.includes(ingredient.inventory_item_id);
@@ -4360,6 +4453,21 @@ const RestaurantOperations = ({
                         </Stack>
                       </Card>;
                     })}
+                  </Stack>
+                </Box>
+              )}
+              {serviceType === "takeaway" && takeawayPackaging.some((row) => row.menu_item_id === productDialog?.id) && (
+                <Box>
+                  <Typography sx={{ mb: 0.4, fontWeight: 800 }}>Kemasan <Typography component="span" variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>(takeaway)</Typography></Typography>
+                  <Stack spacing={0.65}>
+                    {takeawayPackaging.filter((row) => row.menu_item_id === productDialog?.id).map((row) => (
+                      <Card key={row.inventory_item_id} variant="outlined" sx={{ borderRadius: 2.25 }}>
+                        <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between", gap: 1, minHeight: 44, px: 1.25 }}>
+                          <Typography variant="body2" sx={{ fontWeight: 650 }}>{row.packaging_name}</Typography>
+                          <Typography variant="caption" color="text.secondary" sx={{ flexShrink: 0 }}>{rupiah(Number(row.quantity) * Number(row.unit_price))}/porsi</Typography>
+                        </Stack>
+                      </Card>
+                    ))}
                   </Stack>
                 </Box>
               )}
@@ -4410,7 +4518,7 @@ const RestaurantOperations = ({
                           0,
                         ),
                       0,
-                    )) *
+                    ) + (serviceType === "takeaway" ? takeawayPackaging.filter((row) => row.menu_item_id === productDialog?.id).reduce((sum, row) => sum + Number(row.quantity) * Number(row.unit_price), 0) : 0)) *
                     selectedQuantity,
                 )}
               </Typography>
@@ -4789,8 +4897,8 @@ const RestaurantOperations = ({
         open={Boolean(selectedOrder)}
         onClose={() => setSelectedOrder(null)}
         fullWidth
-        maxWidth="lg"
-        slotProps={{ paper: { sx: { borderRadius: 3, overflow: "hidden", maxHeight: "calc(100dvh - 24px)", m: 1.5 } } }}
+        maxWidth="xl"
+        slotProps={{ paper: { sx: { borderRadius: 3, overflow: "hidden", maxHeight: "calc(100dvh - 24px)", maxWidth: 1180, m: 1.5 } } }}
       >
         <DialogTitle
           component="div"
@@ -4810,6 +4918,7 @@ const RestaurantOperations = ({
                 {selectedOrder?.invoice_number || "Detail pesanan"}
               </Typography>
               {selectedOrder?.order_number && <Typography variant="caption" color="text.secondary">{selectedOrder.order_number}</Typography>}
+              {selectedOrder && <Typography variant="caption" sx={{ display: "block", lineHeight: 1.25, color: "text.secondary" }}>{selectedOrder.customer_name || "Pelanggan"}{selectedOrder.service_type === "dine_in" && (selectedOrder.table_id ? orderTableLabelsById[selectedOrder.table_id] : selectedOrder.table_name) ? ` · ${selectedOrder.table_id ? orderTableLabelsById[selectedOrder.table_id] || selectedOrder.table_name : selectedOrder.table_name}` : ""}</Typography>}
             </Box>
             {selectedOrder && (
               <>
@@ -4848,16 +4957,19 @@ const RestaurantOperations = ({
                 )}
               </>
             )}
+            <IconButton aria-label="Tutup detail pesanan" onClick={() => setSelectedOrder(null)} sx={{ width: 38, height: 38 }}>
+              <CloseRoundedIcon fontSize="small" />
+            </IconButton>
           </Stack>
         </DialogTitle>
-        <DialogContent sx={{ p: { xs: 1.25, sm: 1.75 }, overflowY: "auto" }}>
+        <DialogContent sx={{ p: { xs: 1.25, sm: 2 }, pt: { xs: 2, sm: 3 }, overflowY: "auto" }}>
           <Box
             sx={{
-              mt: 0,
+              mt: { xs: 1.5, sm: 2 },
               display: "grid",
               gridTemplateColumns: {
                 xs: "1fr",
-                md: "minmax(0,1.1fr) minmax(300px,.9fr)",
+                lg: "minmax(0,1.2fr) minmax(330px,.8fr)",
               },
               gap: 1.25,
               alignItems: "start",
@@ -4865,17 +4977,17 @@ const RestaurantOperations = ({
           >
             <Card
               variant="outlined"
-              sx={{ borderRadius: 3, overflow: "hidden" }}
+              sx={{ borderRadius: 3, overflow: "hidden", minHeight: { lg: 330 }, order: { xs: 2, lg: 1 }, borderColor: "#eee7df", boxShadow: "0 3px 12px rgba(98,61,29,.04)" }}
             >
               <Box
                 sx={{
-                px: 1.5,
-                  py: 1,
+                px: { xs: 1.5, sm: 2 },
+                  py: 1.5,
                   bgcolor: "#fbf8f4",
                   borderBottom: "1px solid #eee6de",
                 }}
               >
-                <Typography sx={{ fontWeight: 850 }}>
+                <Typography variant="h6" sx={{ fontWeight: 900 }}>
                   Rincian pesanan
                 </Typography>
                 <Typography variant="caption" color="text.secondary">
@@ -4886,7 +4998,7 @@ const RestaurantOperations = ({
                   item
                 </Typography>
               </Box>
-              <Stack divider={<Divider flexItem />} sx={{ px: 1.5 }}>
+              <Stack divider={<Divider flexItem />} sx={{ px: { xs: 1.25, sm: 1.75 } }}>
                 {orderItemBatches.map(([batchNumber, batchItems]) => (
                   <Box key={batchNumber} sx={{ py: 0.85 }}>
                     <Stack
@@ -4922,7 +5034,7 @@ const RestaurantOperations = ({
                     </Stack>
                     <Stack divider={<Divider flexItem />}>
                       {batchItems.map((item) => (
-                        <Box key={item.id} sx={{ py: 0.85, px: 1, border: "1px solid #eee7df", borderRadius: 2, bgcolor: "#fff", mb: 0.55 }}>
+                        <Box key={item.id} sx={{ py: 1.1, px: { xs: 1, sm: 1.4 }, border: "1px solid #eee7df", borderRadius: 2.5, bgcolor: "#fff", mb: 0.75 }}>
                           <Stack
                             direction="row"
                             sx={{ justifyContent: "space-between", gap: 2 }}
@@ -4937,7 +5049,7 @@ const RestaurantOperations = ({
                                   flexWrap: "wrap",
                                 }}
                               >
-                                <Typography sx={{ fontWeight: 800 }}>
+                              <Typography sx={{ fontWeight: 850 }}>
                                   {Number(item.quantity)}× {item.menu_item_name}
                                 </Typography>
                                 {selectedOrder &&
@@ -5001,7 +5113,7 @@ const RestaurantOperations = ({
                                       })}
                                     </Box>
                                   )}
-                                  {item.packaging.length > 0 && (
+                                  {selectedOrder?.service_type === "takeaway" && item.packaging.length > 0 && (
                                     <Box>
                                       <Typography
                                         variant="caption"
@@ -5011,7 +5123,7 @@ const RestaurantOperations = ({
                                           color: "#51483f",
                                         }}
                                       >
-                                        Kemasan:
+                                        Kemasan takeaway:
                                       </Typography>
                                       {item.packaging.map((component, index) => (
                                         <Typography
@@ -5020,7 +5132,7 @@ const RestaurantOperations = ({
                                           color="text.secondary"
                                           sx={{ display: "block", pl: 0.5 }}
                                         >
-                                          - {component.packaging_name} · {Number(component.quantity)} × {rupiah(Number(component.unit_price))}
+                                          - {component.packaging_name} · {rupiah(Number(component.quantity) * Number(component.unit_price))}/porsi
                                         </Typography>
                                       ))}
                                     </Box>
@@ -5045,12 +5157,12 @@ const RestaurantOperations = ({
                             </Box>
                             <Box
                               sx={{
-                                minWidth: 92,
+                                minWidth: 100,
                                 flexShrink: 0,
                                 textAlign: "right",
                               }}
                             >
-                              <Typography sx={{ fontWeight: 750 }}>
+                              <Typography sx={{ fontWeight: 850 }}>
                                 {rupiah(
                                   Number(item.quantity) *
                                     (Number(item.unit_price) +
@@ -5094,14 +5206,19 @@ const RestaurantOperations = ({
                 </Alert>
               )}
             </Card>
-            <Stack spacing={1.1}>
-              <Card
-                variant="outlined"
-                sx={{ p: 1.5, borderRadius: 2.5, bgcolor: "#fffdfb" }}
+            <Stack spacing={1.1} sx={{ position: { lg: "sticky" }, top: { lg: 0 }, order: { xs: 1, lg: 2 } }}>
+              <Accordion
+                disableGutters
+                elevation={0}
+                sx={{ border: "1px solid #eee6de", borderRadius: "12px !important", mt: "16px !important", order: 3, "&::before": { display: "none" } }}
               >
-                <Typography sx={{ fontWeight: 850, mb: 0.8 }}>
-                  Informasi Transaksi
-                </Typography>
+                <AccordionSummary expandIcon={<ExpandMoreRoundedIcon />} sx={{ minHeight: 54, "& .MuiAccordionSummary-content": { my: 1 } }}>
+                  <Box>
+                    <Typography sx={{ fontWeight: 850 }}>Informasi transaksi</Typography>
+                    <Typography variant="caption" color="text.secondary">Pelanggan, meja, kasir, dan waktu</Typography>
+                  </Box>
+                </AccordionSummary>
+                <AccordionDetails sx={{ pt: 0, px: 1.5, pb: 1.5 }}>
                 <Stack spacing={0.65} divider={<Divider flexItem />}>
                   <Stack
                     direction="row"
@@ -5229,11 +5346,25 @@ const RestaurantOperations = ({
                     </Typography>
                   </Stack>
                 </Stack>
-              </Card>
-              <Card variant="outlined" sx={{ p: 1.5, borderRadius: 2.5 }}>
-                <Typography sx={{ fontWeight: 850, mb: 0.9 }}>
-                  Rincian pembayaran
-                </Typography>
+                </AccordionDetails>
+              </Accordion>
+              <Card variant="outlined" sx={{ p: { xs: 1.5, sm: 1.75 }, borderRadius: 3, minHeight: { lg: 330 }, mt: "0 !important", borderColor: "#eee6de", bgcolor: "#fffdfb", boxShadow: "0 4px 14px rgba(98,61,29,.05)", order: -1 }}>
+                <Stack direction="row" sx={{ justifyContent: "space-between", alignItems: "flex-start", gap: 1, mb: 1.2 }}>
+                  <Box>
+                    <Typography variant="h6" sx={{ fontWeight: 900 }}>Ringkasan tagihan</Typography>
+                    <Typography variant="caption" color="text.secondary">Periksa total sebelum menerima pembayaran</Typography>
+                  </Box>
+                  <Chip size="small" label={Number(selectedOrder?.paid_amount ?? 0) >= Number(selectedOrder?.total_amount ?? 0) ? "Lunas" : Number(selectedOrder?.paid_amount ?? 0) > 0 ? "Dibayar sebagian" : "Belum dibayar"} color={Number(selectedOrder?.paid_amount ?? 0) >= Number(selectedOrder?.total_amount ?? 0) ? "success" : Number(selectedOrder?.paid_amount ?? 0) > 0 ? "warning" : "default"} sx={{ fontWeight: 800 }} />
+                </Stack>
+                {Number(selectedOrder?.paid_amount ?? 0) < Number(selectedOrder?.total_amount ?? 0) && (
+                  <Box sx={{ mb: 1.5, p: { xs: 1.5, sm: 1.75 }, borderRadius: 2.5, background: "linear-gradient(120deg,#fff5e9 0%,#ffefd9 100%)", border: "1px solid #f2dfc7" }}>
+                    <Typography variant="caption" sx={{ color: "#8b4b19", fontWeight: 750 }}>Tagihan Pelanggan</Typography>
+                    <Typography sx={{ fontSize: { xs: 25, sm: 30 }, lineHeight: 1.15, mt: .25, fontWeight: 950, letterSpacing: "-.035em", color: "#a64b0b" }}>
+                      {rupiah(Math.max(0, Number(selectedOrder?.total_amount ?? 0) - Number(selectedOrder?.paid_amount ?? 0)))}
+                    </Typography>
+                    {Number(selectedOrder?.paid_amount ?? 0) > 0 && <Typography variant="caption" color="text.secondary">Sudah dibayar {rupiah(Number(selectedOrder?.paid_amount ?? 0))} dari {rupiah(Number(selectedOrder?.total_amount ?? 0))}</Typography>}
+                  </Box>
+                )}
                 <Stack spacing={0.7}>
                   <Stack
                     direction="row"
@@ -5307,48 +5438,35 @@ const RestaurantOperations = ({
                     sx={{
                       justifyContent: "space-between",
                       alignItems: "baseline",
-                      px: 1.2,
-                      py: 1,
-                      borderRadius: 2,
-                      background: "linear-gradient(120deg,#fff5e9 0%,#ffefd9 100%)",
-                      border: "1px solid #f2dfc7",
+                      px: 0,
+                      py: 0.5,
                     }}
                   >
-                    <Typography sx={{ fontWeight: 850 }}>
+                    <Typography variant="body2" sx={{ fontWeight: 700, color: "text.secondary" }}>
                       Grand Total
                     </Typography>
                     <Typography
-                      sx={{ fontWeight: 950, fontSize: 19, color: "#a64b0b" }}
+                      sx={{ fontWeight: 800, fontSize: 16, color: "text.primary" }}
                     >
                       {rupiah(Number(selectedOrder?.total_amount ?? 0))}
                     </Typography>
                   </Stack>
-                  <Stack
-                    direction="row"
-                    sx={{ justifyContent: "space-between" }}
-                  >
-                    <Typography color="text.secondary">
-                      Uang diterima
-                    </Typography>
-                    <Typography sx={{ fontWeight: 700 }}>
-                      {selectedOrder?.has_cash_payment
-                        ? rupiah(
-                            Number(selectedOrder.cash_received_amount ?? 0),
-                          )
-                        : "—"}
-                    </Typography>
-                  </Stack>
-                  <Stack
-                    direction="row"
-                    sx={{ justifyContent: "space-between" }}
-                  >
-                    <Typography color="text.secondary">Kembalian</Typography>
-                    <Typography sx={{ fontWeight: 800 }}>
-                      {selectedOrder?.has_cash_payment
-                        ? rupiah(Number(selectedOrder.change_amount ?? 0))
-                        : "—"}
-                    </Typography>
-                  </Stack>
+                  {selectedOrder?.has_cash_payment && (
+                    <>
+                      <Stack direction="row" sx={{ justifyContent: "space-between" }}>
+                        <Typography color="text.secondary">Uang diterima</Typography>
+                        <Typography sx={{ fontWeight: 700 }}>
+                          {rupiah(Number(selectedOrder.cash_received_amount ?? 0))}
+                        </Typography>
+                      </Stack>
+                      <Stack direction="row" sx={{ justifyContent: "space-between" }}>
+                        <Typography color="text.secondary">Kembalian</Typography>
+                        <Typography sx={{ fontWeight: 800 }}>
+                          {rupiah(Number(selectedOrder.change_amount ?? 0))}
+                        </Typography>
+                      </Stack>
+                    </>
+                  )}
                 </Stack>
               </Card>
               {selectedOrder &&
@@ -5356,41 +5474,61 @@ const RestaurantOperations = ({
                 Number(selectedOrder.total_amount) ? (
                 <Card
                   variant="outlined"
-                  sx={{ p: 1.5, borderRadius: 2.5, bgcolor: "#fbfdfb" }}
+                  sx={{ p: { xs: 1.5, sm: 1.75 }, borderRadius: 3, bgcolor: "#fbfdfb", borderColor: "#e3ece5", boxShadow: "0 3px 12px rgba(44,88,54,.04)", order: 2 }}
                 >
-                  <Typography sx={{ fontWeight: 850, mb: 1.25 }}>
+                  <Typography variant="h6" sx={{ fontWeight: 900, mb: 1.25 }}>
                     Metode pembayaran
                   </Typography>
-                  <FormControl fullWidth>
-                    <InputLabel id="order-payment-method-label">
-                      Pilih metode
-                    </InputLabel>
-                    <Select
-                      labelId="order-payment-method-label"
-                      label="Pilih metode"
-                      value={orderPaymentMethod}
-                      onChange={(event) => {
-                        setOrderPaymentMethod(event.target.value);
-                        setCashReceived("");
-                      }}
-                      sx={{ minHeight: 44, borderRadius: 2 }}
-                    >
-                      <MenuItem value="" disabled>
-                        Pilih metode pembayaran
-                      </MenuItem>
-                      <MenuItem value="cash">Tunai</MenuItem>
-                      <MenuItem value="bank_transfer">Transfer bank</MenuItem>
-                      <MenuItem value="qris">QRIS</MenuItem>
-                      <MenuItem value="debit_card">Kartu debit</MenuItem>
-                      <MenuItem value="credit_card">Kartu kredit</MenuItem>
-                      <MenuItem value="e_wallet">Dompet digital</MenuItem>
-                    </Select>
-                  </FormControl>
+                  <Box
+                    role="group"
+                    aria-label="Pilih metode pembayaran"
+                    sx={{
+                      display: "grid",
+                      gridTemplateColumns: { xs: "repeat(2, minmax(0, 1fr))", sm: "repeat(3, minmax(0, 1fr))" },
+                      gap: 0.75,
+                    }}
+                  >
+                    {PAYMENT_METHOD_OPTIONS.filter(([value]) => enabledPaymentMethods.includes(value)).map(([value, label]) => (
+                      <Button
+                        key={value}
+                        type="button"
+                        size="small"
+                        variant={orderPaymentMethod === value ? "contained" : "outlined"}
+                        aria-pressed={orderPaymentMethod === value}
+                        onClick={() => {
+                          setOrderPaymentMethod(value);
+                          setCashReceived("");
+                        }}
+                        sx={{ minHeight: 42, px: 0.75, whiteSpace: "nowrap" }}
+                      >
+                        {label}
+                      </Button>
+                    ))}
+                  </Box>
                   {orderPaymentMethod === "cash" && (
                     <>
+                      <Typography variant="body2" sx={{ mt: 1.5, mb: 0.75, fontWeight: 750 }}>
+                        Nominal diterima
+                      </Typography>
+                      <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
+                        {[...new Set([
+                          Math.max(0, Number(selectedOrder.total_amount) - Number(selectedOrder.paid_amount ?? 0)),
+                          ...cashReceivedSuggestions,
+                        ])].map((amount) => (
+                          <Button
+                            key={amount}
+                            size="small"
+                            variant={Number(cashReceived) === amount ? "contained" : "outlined"}
+                            onClick={() => setCashReceived(String(amount))}
+                            sx={{ minHeight: 36, flex: "1 1 110px", minWidth: 0, borderRadius: 5, px: 1, whiteSpace: "nowrap" }}
+                          >
+                            {amount === Math.max(0, Number(selectedOrder.total_amount) - Number(selectedOrder.paid_amount ?? 0)) ? "Uang pas" : rupiah(amount)}
+                          </Button>
+                        ))}
+                      </Box>
                       <TextField
                         fullWidth
-                        label="Uang diterima"
+                        label="Atau masukkan nominal lain"
                         value={formatCashInput(cashReceived)}
                         onChange={(event) =>
                           setCashReceived(event.target.value.replace(/\D/g, ""))
@@ -5402,7 +5540,7 @@ const RestaurantOperations = ({
                           },
                         }}
                         sx={{
-                          mt: 1.5,
+                          mt: 1,
                           "& .MuiOutlinedInput-root": { borderRadius: 2.5 },
                         }}
                       />
@@ -5427,6 +5565,10 @@ const RestaurantOperations = ({
                                 ),
                             )}
                           </strong>
+                        </Alert>
+                      ) : Number(cashReceived) > 0 ? (
+                        <Alert severity="warning" sx={{ mt: 1.25, borderRadius: 2 }}>
+                          Kurang {rupiah(Math.max(0, Number(selectedOrder.total_amount) - Number(selectedOrder.paid_amount ?? 0) - Number(cashReceived)))}
                         </Alert>
                       ) : (
                         <Typography
@@ -5512,7 +5654,7 @@ const RestaurantOperations = ({
                   }
                   sx={{ minHeight: 44 }}
                 >
-                  Bayar
+                  Bayar {rupiah(Math.max(0, Number(selectedOrder.total_amount) - Number(selectedOrder.paid_amount ?? 0)))}
                 </Button>
               )}
             {selectedOrder && operationalMode === "conventional" && (
@@ -5660,17 +5802,7 @@ const RestaurantOperations = ({
                     Metode pembayaran
                   </Typography>
                   <Typography sx={{ fontWeight: 750, textAlign: "right" }}>
-                    {orderPaymentMethod === "cash"
-                      ? "Tunai"
-                      : orderPaymentMethod === "bank_transfer"
-                        ? "Transfer bank"
-                        : orderPaymentMethod === "debit_card"
-                          ? "Kartu debit"
-                          : orderPaymentMethod === "credit_card"
-                            ? "Kartu kredit"
-                            : orderPaymentMethod === "e_wallet"
-                              ? "Dompet digital"
-                              : "QRIS"}
+                    {({ cash: "Tunai", bank_transfer: "Transfer bank", qris: "QRIS", e_wallet: "Dompet digital", cryptocurrency: "Cryptocurrency" } as Record<string, string>)[orderPaymentMethod] ?? orderPaymentMethod}
                   </Typography>
                 </Stack>
                 {orderPaymentMethod === "cash" && (
@@ -5893,7 +6025,7 @@ const RestaurantOperations = ({
                     >
                       <CardActionArea
                         component="button"
-                        disabled={!item.is_available}
+                        disabled={!item.is_available || saving}
                         onClick={() => void openProduct(item)}
                         sx={{
                           height: "100%",
@@ -6675,8 +6807,8 @@ const RestaurantOperations = ({
             })}
             {visibleRecipeIngredients.length > 0 && (
               <Box>
-                <Typography sx={{ mb: 0.4, fontWeight: 800 }}>Bahan menu</Typography>
-                <Typography variant="caption" color="text.secondary">Semua bahan terpilih. Hilangkan centang jika pelanggan meminta tanpa bahan tersebut.</Typography>
+                <Typography sx={{ mb: 0.4, fontWeight: 800 }}>Komposisi</Typography>
+                <Typography variant="caption" color="text.secondary">Semua komponen terpilih. Hilangkan centang jika pelanggan meminta tanpa komponen tersebut.</Typography>
                 <Stack spacing={0.65} sx={{ mt: 0.8 }}>
                   {visibleRecipeIngredients.map((ingredient) => {
                     const included = !excludedIngredientIds.includes(ingredient.inventory_item_id);
@@ -6690,6 +6822,21 @@ const RestaurantOperations = ({
                 </Stack>
               </Box>
             )}
+              {serviceType === "takeaway" && takeawayPackaging.some((row) => row.menu_item_id === productDialog?.id) && (
+                <Box>
+                  <Typography sx={{ mb: 0.4, fontWeight: 800 }}>Kemasan <Typography component="span" variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>(takeaway)</Typography></Typography>
+                  <Stack spacing={0.65}>
+                    {takeawayPackaging.filter((row) => row.menu_item_id === productDialog?.id).map((row) => (
+                      <Card key={row.inventory_item_id} variant="outlined" sx={{ borderRadius: 2.25 }}>
+                        <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between", gap: 1, minHeight: 44, px: 1.25 }}>
+                          <Typography variant="body2" sx={{ fontWeight: 650 }}>{row.packaging_name}</Typography>
+                          <Typography variant="caption" color="text.secondary" sx={{ flexShrink: 0 }}>{rupiah(Number(row.quantity) * Number(row.unit_price))}/porsi</Typography>
+                        </Stack>
+                      </Card>
+                    ))}
+                  </Stack>
+                </Box>
+              )}
             <TextField
               fullWidth
               label="Catatan untuk dapur (opsional)"

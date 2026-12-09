@@ -92,7 +92,7 @@ const MenuInventorySettings = ({
           .eq("restaurant_id", restaurantId)
           .eq("is_active", true)
           .eq("is_stock_tracked", true)
-          .in("item_type", ["raw_material", "packaging"])
+          .in("item_type", ["stock", "packaging"])
           .order("name"),
         supabase
           .from("inventory_units")
@@ -268,7 +268,7 @@ const MenuInventorySettings = ({
     });
     if (duplicateIngredient || duplicatePackaging || duplicateVariantIngredient) {
       setNotice({
-        message: "Setiap bahan hanya boleh ditambahkan satu kali pada daftar yang sama, termasuk resep varian.",
+        message: "Setiap stok hanya boleh ditambahkan satu kali pada daftar yang sama, termasuk resep varian.",
         severity: "error",
       });
       return false;
@@ -283,7 +283,7 @@ const MenuInventorySettings = ({
       )
     ) {
       setNotice({
-        message: "Pilih bahan, isi jumlah lebih dari nol, dan isi harga kemasan yang valid.",
+        message: "Pilih stok, isi jumlah lebih dari nol, dan isi harga kemasan yang valid.",
         severity: "error",
       });
       return false;
@@ -477,7 +477,7 @@ const MenuInventorySettings = ({
         </Alert>
       )}
       <Alert severity="info" icon={<Inventory2Outlined />}>
-        Jumlah bahan dihitung per porsi menu dan memakai satuan stok inventory.
+        Jumlah stok dihitung per porsi menu dan memakai satuan stok inventory.
         Stok berkurang saat pesanan dikonfirmasi. Kemasan ditagihkan hanya untuk
         order takeaway.
       </Alert>
@@ -491,20 +491,20 @@ const MenuInventorySettings = ({
           >
             <Box>
               <Typography variant="h6" sx={{ fontWeight: 850 }}>
-                Resep bahan
+                Komponen resep
               </Typography>
               <Typography variant="body2" color="text.secondary">
-                Bahan yang dipakai untuk membuat satu porsi menu.
+                Stok yang dipakai untuk membuat satu porsi menu.
               </Typography>
             </Box>
             <Button startIcon={<AddRounded />} onClick={addIngredient}>
-              Tambah bahan
+              Tambah stok
             </Button>
           </Stack>
 
           {ingredients.length === 0 ? (
             <Typography color="text.secondary" sx={{ py: 3, textAlign: "center" }}>
-              Belum ada bahan resep. Tambahkan bahan agar penjualan menu dapat
+              Belum ada komponen resep. Tambahkan stok agar penjualan menu dapat
               mengurangi stok inventory.
             </Typography>
           ) : (
@@ -520,10 +520,10 @@ const MenuInventorySettings = ({
                     sx={{ alignItems: { sm: "center" } }}
                   >
                     <FormControl size="small" fullWidth>
-                      <InputLabel id={`recipe-item-${index}`}>Bahan inventory</InputLabel>
+                      <InputLabel id={`recipe-item-${index}`}>Stok</InputLabel>
                       <Select
                         labelId={`recipe-item-${index}`}
-                        label="Bahan inventory"
+                        label="Stok"
                         value={row.inventory_item_id}
                         onChange={(event) =>
                           setIngredients((current) =>
@@ -538,7 +538,7 @@ const MenuInventorySettings = ({
                         {inventoryItems
                           .filter(
                             (candidate) =>
-                              candidate.item_type === "raw_material" ||
+                              candidate.item_type === "stock" ||
                               candidate.id === row.inventory_item_id,
                           )
                           .map((candidate) => (
@@ -566,7 +566,7 @@ const MenuInventorySettings = ({
                       sx={{ minWidth: { sm: 160 } }}
                     />
                     <IconButton
-                      aria-label="Hapus bahan resep"
+                      aria-label="Hapus komponen resep"
                       color="error"
                       onClick={() =>
                         setIngredients((current) =>
@@ -590,7 +590,7 @@ const MenuInventorySettings = ({
             Resep tambahan per varian
           </Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-            Isi bahan tambahan untuk satu porsi varian. Resep utama tetap
+            Isi komponen stok tambahan untuk satu porsi varian. Resep utama tetap
             digunakan bersama dan stoknya akan ditambahkan dengan kebutuhan di sini.
           </Typography>
 
@@ -617,7 +617,7 @@ const MenuInventorySettings = ({
                         <Box>
                           <Typography sx={{ fontWeight: 800 }}>{variant.name}</Typography>
                           <Typography variant="caption" color="text.secondary">
-                            Jumlah bahan per porsi varian ini
+                            Jumlah stok per porsi varian ini
                           </Typography>
                         </Box>
                         <Button
@@ -625,13 +625,13 @@ const MenuInventorySettings = ({
                           startIcon={<AddRounded />}
                           onClick={() => addVariantIngredient(variant.id)}
                         >
-                          Tambah bahan
+                          Tambah stok
                         </Button>
                       </Stack>
 
                       {rows.length === 0 ? (
                         <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
-                          Belum ada bahan tambahan untuk varian ini.
+                          Belum ada komponen stok tambahan untuk varian ini.
                         </Typography>
                       ) : (
                         <Stack spacing={1.25} sx={{ mt: 1.5 }}>
@@ -649,11 +649,11 @@ const MenuInventorySettings = ({
                               >
                                 <FormControl size="small" fullWidth>
                                   <InputLabel id={`variant-recipe-${variant.id}-${index}`}>
-                                    Bahan inventory
+                                    Stok
                                   </InputLabel>
                                   <Select
                                     labelId={`variant-recipe-${variant.id}-${index}`}
-                                    label="Bahan inventory"
+                                    label="Stok"
                                     value={row.inventory_item_id}
                                     onChange={(event) =>
                                       setVariantIngredients((current) => ({
@@ -673,7 +673,7 @@ const MenuInventorySettings = ({
                                     {inventoryItems
                                       .filter(
                                         (candidate) =>
-                                          candidate.item_type === "raw_material" ||
+                                          candidate.item_type === "stock" ||
                                           candidate.id === row.inventory_item_id,
                                       )
                                       .map((candidate) => (
@@ -702,7 +702,7 @@ const MenuInventorySettings = ({
                                   sx={{ minWidth: { sm: 220 } }}
                                 />
                                 <IconButton
-                                  aria-label={`Hapus bahan tambahan ${variant.name}`}
+                                  aria-label={`Hapus komponen stok tambahan ${variant.name}`}
                                   color="error"
                                   onClick={() =>
                                     setVariantIngredients((current) => ({

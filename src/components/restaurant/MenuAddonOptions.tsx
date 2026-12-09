@@ -172,13 +172,13 @@ export default function MenuAddonOptions({
       return;
     }
     if (form.inventory_item_id && (!Number.isFinite(Number(form.inventory_quantity)) || Number(form.inventory_quantity) <= 0)) {
-      setError("Jumlah bahan inventori harus lebih dari 0.");
+      setError("Jumlah stok harus lebih dari 0.");
       return;
     }
     if (form.inventory_item_id) {
       const selectedItem = inventoryItems.find((item) => item.id === form.inventory_item_id);
-      if (!selectedItem?.is_active || !selectedItem.is_stock_tracked || !["raw_material", "packaging"].includes(selectedItem.item_type)) {
-        setError("Pilih bahan inventori aktif yang stoknya dilacak.");
+      if (!selectedItem?.is_active || !selectedItem.is_stock_tracked || !["stock", "packaging"].includes(selectedItem.item_type)) {
+        setError("Pilih stok aktif yang stoknya dilacak.");
         return;
       }
     }
@@ -266,7 +266,7 @@ export default function MenuAddonOptions({
     }).format(price);
   const inventoryById = new Map(inventoryItems.map((item) => [item.id, item]));
   const unitById = new Map(inventoryUnits.map((unit) => [unit.id, unit]));
-  const selectableInventoryItems = inventoryItems.filter((item) => item.is_active && item.is_stock_tracked && ["raw_material", "packaging"].includes(item.item_type));
+  const selectableInventoryItems = inventoryItems.filter((item) => item.is_active && item.is_stock_tracked && ["stock", "packaging"].includes(item.item_type));
   const inventorySummary = (option: AddonOption) => {
     const item = option.inventory_item_id ? inventoryById.get(option.inventory_item_id) : null;
     return item ? `${item.name} · ${option.inventory_quantity} ${unitById.get(item.stock_unit_id)?.symbol ?? ""}${item.is_active && item.is_stock_tracked ? "" : " (stok tidak aktif)"}` : "Tidak mengurangi stok";
@@ -342,7 +342,7 @@ export default function MenuAddonOptions({
                 <TableRow>
                   <TableCell>Nama Pilihan</TableCell>
               <TableCell>Harga Tambahan</TableCell>
-              <TableCell>Bahan & jumlah</TableCell>
+              <TableCell>Stok & jumlah</TableCell>
                   <TableCell>Status</TableCell>
                   <TableCell align="right">Aksi</TableCell>
                 </TableRow>
@@ -403,7 +403,7 @@ export default function MenuAddonOptions({
       {/* Form Tambah / Edit Pilihan */}
       <Dialog open={formOpen} onClose={handleCloseForm} fullWidth maxWidth="sm" slotProps={{ paper: { sx: { borderRadius: 3.5, overflow: "hidden" } } }}>
         <DialogTitle component="div" sx={{ p: 2.5, background: "linear-gradient(120deg,#fffaf3 0%,#f4e4d2 100%)", borderBottom: "1px solid #eee7df" }}>
-          <Stack direction="row" spacing={1.25} sx={{ alignItems: "center" }}><Avatar variant="rounded" sx={{ bgcolor: "#f8e8d7", color: "#a64b0b", borderRadius: 2 }}><TuneRounded /></Avatar><Box><Typography variant="h6" sx={{ fontWeight: 900 }}>{editingOption ? "Edit Pilihan Add-on" : "Tambah Pilihan Add-on"}</Typography><Typography variant="body2" color="text.secondary">Atur nama, harga, dan bahan untuk pilihan ini.</Typography></Box></Stack>
+          <Stack direction="row" spacing={1.25} sx={{ alignItems: "center" }}><Avatar variant="rounded" sx={{ bgcolor: "#f8e8d7", color: "#a64b0b", borderRadius: 2 }}><TuneRounded /></Avatar><Box><Typography variant="h6" sx={{ fontWeight: 900 }}>{editingOption ? "Edit Pilihan Add-on" : "Tambah Pilihan Add-on"}</Typography><Typography variant="body2" color="text.secondary">Atur nama, harga, dan stok untuk pilihan ini.</Typography></Box></Stack>
         </DialogTitle>
 
         <DialogContent>
@@ -451,8 +451,8 @@ export default function MenuAddonOptions({
             />
 
             <FormControl fullWidth>
-              <InputLabel id="addon-inventory-item-label">Bahan inventori</InputLabel>
-              <Select labelId="addon-inventory-item-label" label="Bahan inventori" value={form.inventory_item_id} onChange={(event) => setForm({ ...form, inventory_item_id: event.target.value })}>
+              <InputLabel id="addon-inventory-item-label">Stok</InputLabel>
+              <Select labelId="addon-inventory-item-label" label="Stok" value={form.inventory_item_id} onChange={(event) => setForm({ ...form, inventory_item_id: event.target.value })}>
                 <MenuItem value=""><em>Tidak mengurangi stok</em></MenuItem>
                 {selectableInventoryItems.map((item) => <MenuItem key={item.id} value={item.id}>{item.name} · {unitById.get(item.stock_unit_id)?.symbol ?? "satuan"}</MenuItem>)}
               </Select>

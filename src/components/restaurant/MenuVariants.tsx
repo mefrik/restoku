@@ -21,9 +21,10 @@ import {
   Typography,
   Box,
 } from "@mui/material";
-import { Add, DeleteOutlined, EditOutlined, Star } from "@mui/icons-material";
+import { Add, CloseRounded, CloudUploadRounded, DeleteOutlined, EditOutlined, ImageOutlined, Star } from "@mui/icons-material";
 
 import { supabase } from "../../lib/supabase";
+import CurrencyTextField from "../common/CurrencyTextField";
 
 interface MenuVariantProduct {
   id: string;
@@ -39,6 +40,8 @@ interface VariantData {
   is_default: boolean;
   is_active: boolean;
   sort_order: number;
+  image_url: string | null;
+  image_file?: File | null;
 }
 
 interface MenuVariantsProps {
@@ -60,6 +63,8 @@ const initialForm = {
   price: "",
   is_default: false,
   is_active: true,
+  image_url: "" as string,
+  image_file: null as File | null,
 };
 
 const MenuVariants = ({
@@ -121,16 +126,17 @@ const MenuVariants = ({
   };
 
   const handleSetDefault = async (variant: VariantData) => {
-    if (!variant.is_active || variant.is_default) return;
+    if (!variant.is_active) return;
+    const makeDefault = !variant.is_default;
     if (draftMode) {
-      const updated = variants.map((item) => ({ ...item, is_default: item.id === variant.id }));
+      const updated = variants.map((item) => ({ ...item, is_default: makeDefault ? item.id === variant.id : item.id === variant.id ? false : item.is_default }));
       setVariants(updated);
       onDraftChange?.(updated);
       return;
     }
     setSaving(true);
-    const { error: clearError } = await supabase.from("menu_variants").update({ is_default: false }).eq("restaurant_id", restaurantId).eq("menu_item_id", product.id).eq("is_default", true);
-    const { error: updateError } = clearError ? { error: clearError } : await supabase.from("menu_variants").update({ is_default: true }).eq("restaurant_id", restaurantId).eq("menu_item_id", product.id).eq("id", variant.id);
+    const { error: clearError } = makeDefault ? await supabase.from("menu_variants").update({ is_default: false }).eq("restaurant_id", restaurantId).eq("menu_item_id", product.id).eq("is_default", true) : { error: null };
+    const { error: updateError } = clearError ? { error: clearError } : await supabase.from("menu_variants").update({ is_default: makeDefault }).eq("restaurant_id", restaurantId).eq("menu_item_id", product.id).eq("id", variant.id);
     setSaving(false);
     if (updateError) { setError(updateError.message); return; }
     await fetchVariants(true);
@@ -161,6 +167,8 @@ const MenuVariants = ({
       price: String(variant.price),
       is_default: variant.is_default,
       is_active: variant.is_active,
+      image_url: variant.image_url ?? "",
+      image_file: null,
     });
 
     setFormOpen(true);
@@ -187,7 +195,7 @@ const MenuVariants = ({
     if (draftMode) {
       const next = editingVariant
         ? variants.map((variant) => variant.id === editingVariant.id ? { ...variant, ...form, price, name: form.name.trim() } : variant)
-        : [...variants, { id: `draft-${crypto.randomUUID()}`, menu_item_id: product.id, name: form.name.trim(), price, is_default: form.is_default, is_active: form.is_active, sort_order: variants.length * 10 }];
+        : [...variants, { id: `draft-${crypto.randomUUID()}`, menu_item_id: product.id, name: form.name.trim(), price, is_default: form.is_default, is_active: form.is_active, sort_order: variants.length * 10, image_url: form.image_url || null, image_file: form.image_file }];
       if (form.is_default) {
         const defaultId = editingVariant?.id ?? next[next.length - 1]?.id;
         next.forEach((variant) => { variant.is_default = variant.id === defaultId; });
@@ -204,11 +212,21 @@ const MenuVariants = ({
     setError("");
 
     try {
+      let imageUrl = form.image_url || null;
+      let uploadedPath: string | null = null;
+      if (form.image_file) {
+        const extension = form.image_file.name.split(".").pop()?.toLowerCase() || "jpg";
+        uploadedPath = `${restaurantId}/${crypto.randomUUID()}.${extension}`;
+        const { error: uploadError } = await supabase.storage.from("menu-product-images").upload(uploadedPath, form.image_file, { cacheControl: "3600", upsert: false, contentType: form.image_file.type });
+        if (uploadError) throw uploadError;
+        imageUrl = supabase.storage.from("menu-product-images").getPublicUrl(uploadedPath).data.publicUrl;
+      }
       const payload = {
         name: form.name.trim(),
         price,
         is_default: form.is_default,
         is_active: form.is_active,
+        image_url: imageUrl,
       };
 
       if (form.is_default) {
@@ -250,7 +268,7 @@ const MenuVariants = ({
 
       await fetchVariants(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Gagal menyimpan varian.");
+        setError(err instanceof Error ? err.message : "Gagal menyimpan varian.");
     } finally {
       setSaving(false);
     }
@@ -416,7 +434,7 @@ const MenuVariants = ({
             <Stack spacing={1.1}>
               {variants.map((variant) => <Paper key={variant.id} variant="outlined" sx={{ p: { xs: 1.5, sm: 2 }, minHeight: 82, borderRadius: 2.5, borderColor: variant.is_default ? "#e8b36b" : "#eee5dc", bgcolor: variant.is_active ? (variant.is_default ? "#fff8ec" : "#fff") : "#f7f5f2" }}>
                 <Stack direction={{ xs: "column", sm: "row" }} spacing={1.25} sx={{ alignItems: { sm: "center" }, justifyContent: "space-between", minHeight: 48 }}>
-                  <Box sx={{ minWidth: 0 }}><Stack direction="row" spacing={.75} sx={{ alignItems: "center", flexWrap: "wrap" }}><Typography sx={{ fontWeight: 850, fontSize: 16 }}>{variant.name}</Typography>{variant.is_default && <Chip size="small" icon={<Star />} label="Default" color="warning" variant="outlined" />}</Stack><Typography sx={{ mt: .35, color: "#a64b0b", fontWeight: 850 }}>{formatPrice(Number(variant.price))}</Typography></Box>
+                  <Stack direction="row" spacing={1.25} sx={{ alignItems: "center", minWidth: 0 }}><Box sx={{ width: 58, height: 58, borderRadius: 1.75, bgcolor: "#f8ede0", display: "grid", placeItems: "center", overflow: "hidden", flexShrink: 0 }}>{variant.image_file ? <Typography variant="caption">Foto baru</Typography> : variant.image_url ? <Box component="img" src={variant.image_url} alt={variant.name} sx={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <ImageOutlined color="action" />}</Box><Box sx={{ minWidth: 0 }}><Stack direction="row" spacing={.75} sx={{ alignItems: "center", flexWrap: "wrap" }}><Typography sx={{ fontWeight: 850, fontSize: 16 }}>{variant.name}</Typography>{variant.is_default && <Chip size="small" icon={<Star />} label="Default" color="warning" variant="outlined" />}</Stack><Typography sx={{ mt: .35, color: "#a64b0b", fontWeight: 850 }}>{formatPrice(Number(variant.price))}</Typography></Box></Stack>
                   <Stack direction="row" spacing={.5} sx={{ alignItems: "center", justifyContent: "space-between" }}><Stack direction="row" spacing={.25} sx={{ alignItems: "center", flexWrap: "wrap" }}><Stack direction="row" spacing={.35} sx={{ alignItems: "center" }}><Switch size="medium" checked={variant.is_default} onChange={() => void handleSetDefault(variant)} disabled={!variant.is_active || saving} /><Typography variant="body2" color="text.secondary">Default</Typography></Stack><Stack direction="row" spacing={.35} sx={{ alignItems: "center" }}><Switch size="medium" checked={variant.is_active} onChange={() => handleToggleActive(variant)} /><Typography variant="body2" color="text.secondary">{variant.is_active ? "Aktif" : "Nonaktif"}</Typography></Stack></Stack><IconButton size="medium" color="primary" onClick={() => openEditForm(variant)} aria-label="Edit varian" sx={{ width: 48, height: 48 }}><EditOutlined /></IconButton><IconButton size="medium" color="error" onClick={() => handleDelete(variant)} aria-label="Hapus varian" sx={{ width: 48, height: 48 }}><DeleteOutlined /></IconButton></Stack>
                 </Stack>
               </Paper>)}
@@ -453,18 +471,27 @@ const MenuVariants = ({
               autoFocus
             />
 
-            <TextField
+            <CurrencyTextField
               label="Harga (Rp)"
-              type="number"
               value={form.price}
-              onChange={(event) =>
-                setForm({ ...form, price: event.target.value })
-              }
-              slotProps={{
-                htmlInput: { min: 0, step: 500 },
-              }}
+              onValueChange={(price) => setForm({ ...form, price })}
               fullWidth
             />
+
+            <Paper variant="outlined" sx={{ p: 1.25, borderRadius: 2 }}>
+              <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
+                <Box sx={{ width: 64, height: 64, flexShrink: 0, borderRadius: 1.5, bgcolor: "#f8ede0", display: "grid", placeItems: "center", overflow: "hidden" }}>
+                  {form.image_file ? <Typography variant="caption">Foto dipilih</Typography> : form.image_url ? <Box component="img" src={form.image_url} alt="Foto varian" sx={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <ImageOutlined color="action" />}
+                </Box>
+                <Box sx={{ flex: 1, minWidth: 0 }}>
+                  <Typography variant="body2" sx={{ fontWeight: 750, mb: 0.5 }}>Foto varian (opsional)</Typography><Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 0.5 }}>JPG, PNG, WEBP atau AVIF · Maksimal 1 MB</Typography>
+                  <Stack direction="row" spacing={0.75}>
+                    <Button component="label" size="small" variant="outlined" startIcon={<CloudUploadRounded />}>Pilih foto<input hidden type="file" accept="image/jpeg,image/png,image/webp,image/avif" onChange={(event) => { const file = event.target.files?.[0]; if (!file) return; if (!file.type.startsWith("image/")) { setError("File harus berupa gambar."); return; } if (file.size > 1024 * 1024) { setError("Ukuran foto varian maksimal 1 MB."); return; } setError(""); setForm({ ...form, image_file: file, image_url: "" }); }} /></Button>
+                    {(form.image_url || form.image_file) && <IconButton aria-label="Hapus foto varian" onClick={() => setForm({ ...form, image_url: "", image_file: null })}><CloseRounded /></IconButton>}
+                  </Stack>
+                </Box>
+              </Stack>
+            </Paper>
 
             <FormControlLabel
               control={

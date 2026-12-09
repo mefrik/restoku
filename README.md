@@ -1,75 +1,19 @@
-# React + TypeScript + Vite
+# Restoku
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Restoku adalah aplikasi pengelolaan restoran untuk pemilik dan tim operasional. Aplikasi menyediakan ruang kerja per restoran untuk kasir, pesanan, dapur, katalog menu, meja, inventori, finance, pengaturan, serta pengelolaan karyawan dan izin.
 
-Currently, two official plugins are available:
+## Menjalankan aplikasi
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+1. Pasang dependensi dengan `npm install`.
+2. Salin `.env.example` menjadi `.env` dan isi `VITE_SUPABASE_URL` serta `VITE_SUPABASE_PUBLISHABLE_KEY` dari proyek Supabase yang benar.
+3. Jalankan `npm run dev`.
+4. Periksa tipe dan build dengan `npm run build`.
 
-## React Compiler
+Jangan memasukkan secret key atau service-role key ke variabel `VITE_*`, karena variabel tersebut dikirim ke browser.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Acuan pengembangan
 
-## Expanding the ESLint configuration
+- [Panduan proyek, alur bisnis, dan struktur teknis](docs/RESTOKU_PROJECT_GUIDE.md)
+- [Prompt transisi untuk akun ChatGPT berikutnya](docs/PROMPT_TRANSISI_CHATGPT.md)
 
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-
-```
-
-You can also install [eslint-plugin-react-x](https://npmx.dev/package/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://npmx.dev/package/eslint-plugin-react-dom) for React-specific lint rules:
-
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
-
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-
-```
+Dokumen ini membantu orientasi. Saat implementasi, kode aktif dan schema/migration Supabase tetap menjadi sumber kebenaran.

@@ -29,6 +29,7 @@ interface AddonGroup {
   min_selections: number;
   max_selections: number | null;
   is_active: boolean;
+  category_id: string | null;
 }
 
 interface MenuItemAddonGroupsProps {
@@ -39,6 +40,7 @@ interface MenuItemAddonGroupsProps {
   product: {
     id: string;
     name: string;
+    category_id?: string | null;
   } | null;
   creationStep?: boolean;
   onNext?: () => void;
@@ -80,26 +82,27 @@ const MenuItemAddonGroups = ({
     setLoading(true);
 
     if (draftMode) {
-      const { data, error } = await supabase.from("menu_addon_groups").select("id, name, description, min_selections, max_selections, is_active").eq("restaurant_id", restaurantId).order("sort_order", { ascending: true }).order("name", { ascending: true });
+      let groupsQuery = supabase.from("menu_addon_groups").select("id, name, description, min_selections, max_selections, is_active, category_id").eq("restaurant_id", restaurantId);
+      groupsQuery = product.category_id ? groupsQuery.or(`category_id.is.null,category_id.eq.${product.category_id}`) : groupsQuery.is("category_id", null);
+      const { data, error } = await groupsQuery.order("sort_order", { ascending: true }).order("name", { ascending: true });
       if (error) setNotification({ message: error.message, severity: "error" });
       else {
-        setGroups(data ?? []);
-        setSelectedIds(draftSelectedIds);
-        setOriginalIds(draftSelectedIds);
+        const availableGroups = data ?? [];
+        const availableIds = new Set(availableGroups.map((group) => group.id));
+        const compatibleSelectedIds = draftSelectedIds.filter((id) => availableIds.has(id));
+        setGroups(availableGroups);
+        setSelectedIds(compatibleSelectedIds);
+        setOriginalIds(compatibleSelectedIds);
+        onDraftChange?.(compatibleSelectedIds);
       }
       setLoading(false);
       return;
     }
 
+    let groupsQuery = supabase.from("menu_addon_groups").select("id, name, description, min_selections, max_selections, is_active, category_id").eq("restaurant_id", restaurantId);
+    groupsQuery = product.category_id ? groupsQuery.or(`category_id.is.null,category_id.eq.${product.category_id}`) : groupsQuery.is("category_id", null);
     const [groupsResult, assignedResult] = await Promise.all([
-      supabase
-        .from("menu_addon_groups")
-        .select(
-          "id, name, description, min_selections, max_selections, is_active",
-        )
-        .eq("restaurant_id", restaurantId)
-        .order("sort_order", { ascending: true })
-        .order("name", { ascending: true }),
+      groupsQuery.order("sort_order", { ascending: true }).order("name", { ascending: true }),
 
       supabase
         .from("menu_item_addon_groups")
@@ -126,11 +129,11 @@ const MenuItemAddonGroups = ({
       return;
     }
 
-    const assignedIds = (assignedResult.data ?? []).map(
-      (row) => row.addon_group_id,
-    );
+    const availableGroups = groupsResult.data ?? [];
+    const availableIds = new Set(availableGroups.map((group) => group.id));
+    const assignedIds = (assignedResult.data ?? []).map((row) => row.addon_group_id).filter((id) => availableIds.has(id));
 
-    setGroups(groupsResult.data ?? []);
+    setGroups(availableGroups);
     setSelectedIds(assignedIds);
     setOriginalIds(assignedIds);
 
@@ -142,7 +145,7 @@ const MenuItemAddonGroups = ({
       fetchData();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, product?.id, restaurantId]);
+  }, [open, product?.id, product?.category_id, restaurantId]);
 
   const handleToggle = async (groupId: string) => {
     if (!product || saving) return;

@@ -50,6 +50,7 @@ import HourglassTopRoundedIcon from "@mui/icons-material/HourglassTopRounded";
 import CancelRoundedIcon from "@mui/icons-material/CancelRounded";
 import { supabase } from "../../lib/supabase";
 import { useAuth } from "../../contexts/AuthContext";
+import { useListPagination } from "../common/useListPagination";
 
 type MenuProduct = {
   id: string;
@@ -67,8 +68,17 @@ type MenuVariant = {
   name: string;
   price: number;
   is_default: boolean;
+  image_url: string | null;
 };
 type AddonOption = { id: string; name: string; price_delta: number };
+type RecipeIngredient = { inventory_item_id: string; name: string; menu_variant_id: string | null; quantity_change: number };
+type TakeawayPackaging = {
+  menu_item_id: string;
+  inventory_item_id: string;
+  packaging_name: string;
+  quantity: number;
+  unit_price: number;
+};
 type AddonGroup = {
   id: string;
   name: string;
@@ -102,6 +112,7 @@ type CartLine = {
   unitPrice: number;
   addons: AddonOption[];
   notes: string;
+  excludedIngredientIds: string[];
 };
 type OrderRow = {
   id: string;
@@ -148,6 +159,11 @@ type OrderItemRow = {
     quantity: number;
     unit_price: number;
     notes: string | null;
+  }[];
+  packaging: {
+    packaging_name: string;
+    quantity: number;
+    unit_price: number;
   }[];
 };
 type CancellationReason = { id: string; name: string };
@@ -761,6 +777,7 @@ const RestaurantOperations = ({
 }: RestaurantOperationsProps) => {
   const { user } = useAuth();
   const [products, setProducts] = useState<MenuProduct[]>([]);
+  const [takeawayPackaging, setTakeawayPackaging] = useState<TakeawayPackaging[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [tables, setTables] = useState<DiningTable[]>([]);
   const [orderTableLabelsById, setOrderTableLabelsById] = useState<
@@ -816,6 +833,7 @@ const RestaurantOperations = ({
   const [notes, setNotes] = useState("");
   const [orderSearch, setOrderSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("awaiting_payment");
+  const [orderRowsPerPage, setOrderRowsPerPage] = useState(6);
   const [selectedOrder, setSelectedOrder] = useState<OrderRow | null>(null);
   const [addToOrderTarget, setAddToOrderTarget] = useState<OrderRow | null>(
     null,
@@ -834,14 +852,19 @@ const RestaurantOperations = ({
   const [productDialog, setProductDialog] = useState<MenuProduct | null>(null);
   const [selectedItemNote, setSelectedItemNote] = useState("");
   const [selectedQuantity, setSelectedQuantity] = useState(1);
+  const [selectedStockCapacity, setSelectedStockCapacity] = useState<number | null>(null);
+  const [cartStockCapacities, setCartStockCapacities] = useState<Record<string, number>>({});
   const [posWide, setPosWide] = useState(false);
   const posGridRef = useRef<HTMLDivElement>(null);
   const [variants, setVariants] = useState<MenuVariant[]>([]);
   const [addonGroups, setAddonGroups] = useState<AddonGroup[]>([]);
+  const [optionStockAvailability, setOptionStockAvailability] = useState<Record<string, boolean>>({});
   const [selectedVariantId, setSelectedVariantId] = useState("");
   const [selectedAddonIds, setSelectedAddonIds] = useState<
     Record<string, string[]>
   >({});
+  const [recipeIngredients, setRecipeIngredients] = useState<RecipeIngredient[]>([]);
+  const [excludedIngredientIds, setExcludedIngredientIds] = useState<string[]>([]);
   const [orderItems, setOrderItems] = useState<OrderItemRow[]>([]);
   const [orderDetailsLoading, setOrderDetailsLoading] = useState(false);
   const [notice, setNotice] = useState<{
@@ -908,6 +931,7 @@ const RestaurantOperations = ({
     try {
       const [
         productResult,
+        packagingResult,
         categoryResult,
         tablesResult,
         settingsResult,
@@ -922,6 +946,9 @@ const RestaurantOperations = ({
           .eq("restaurant_id", restaurantId)
           .eq("is_active", true)
           .order("sort_order", { ascending: true }),
+        supabase.rpc("get_takeaway_packaging", {
+          p_restaurant_id: restaurantId,
+        }),
         supabase
           .from("menu_categories")
           .select("id, name")
@@ -981,6 +1008,13 @@ const RestaurantOperations = ({
         );
       }
       if (!categoryResult.error) setCategories(categoryResult.data ?? []);
+      if (packagingResult.error) {
+        setNotice({ message: packagingResult.error.message, type: "error" });
+      } else {
+        setTakeawayPackaging(
+          (packagingResult.data ?? []) as TakeawayPackaging[],
+        );
+      }
       if (!tablesResult.error) setTables(tablesResult.data ?? []);
       if (!settingsResult.error) {
         setRequireTable(
@@ -1448,6 +1482,15 @@ const RestaurantOperations = ({
       ),
     [products, categoryId, search],
   );
+  const packagingPriceForLine = (line: CartLine) =>
+    serviceType === "takeaway"
+      ? takeawayPackaging
+          .filter((row) => row.menu_item_id === line.item.id)
+          .reduce(
+            (sum, row) => sum + Number(row.quantity) * Number(row.unit_price),
+            0,
+          )
+      : 0;
   const subtotal = cart.reduce(
     (sum, line) =>
       sum +
@@ -1456,7 +1499,8 @@ const RestaurantOperations = ({
         (addonSum, addon) => addonSum + Number(addon.price_delta),
         0,
       ) *
-        line.quantity,
+        line.quantity +
+      packagingPriceForLine(line) * line.quantity,
     0,
   );
   const unavailableCartLines = cart.filter((line) => !line.item.is_available);
@@ -1527,6 +1571,19 @@ const RestaurantOperations = ({
     (order) =>
       matchesOrderSearch(order) && matchesStatusFilter(order, statusFilter),
   );
+  useEffect(() => {
+    const updateRowsPerPage = () => {
+      // Reserve room for the restaurant header, search, status tabs and pagination.
+      const compactViewport = window.innerWidth < 600;
+      const availableHeight = Math.max(72, window.innerHeight - (compactViewport ? 360 : 330));
+      const rowPitch = compactViewport ? 118 : 86;
+      setOrderRowsPerPage(Math.max(1, Math.floor(availableHeight / rowPitch)));
+    };
+    updateRowsPerPage();
+    window.addEventListener("resize", updateRowsPerPage);
+    return () => window.removeEventListener("resize", updateRowsPerPage);
+  }, []);
+  const { pageItems: pagedOrders, controls: orderPagination } = useListPagination(visibleOrders, orderRowsPerPage);
   const countForStatus = (status: string) =>
     status === "all"
       ? orders.length
@@ -1544,10 +1601,10 @@ const RestaurantOperations = ({
 
   const openProduct = async (item: MenuProduct) => {
     setSaving(true);
-    const [variantResult, linkResult] = await Promise.all([
+    const [variantResult, linkResult, stockOptionResult] = await Promise.all([
       supabase
         .from("menu_variants")
-        .select("id, name, price, is_default")
+        .select("id, name, price, is_default, image_url")
         .eq("restaurant_id", restaurantId)
         .eq("menu_item_id", item.id)
         .eq("is_active", true)
@@ -1557,27 +1614,36 @@ const RestaurantOperations = ({
         .select("addon_group_id")
         .eq("restaurant_id", restaurantId)
         .eq("menu_item_id", item.id),
+      supabase.rpc("get_order_menu_stock_options", { p_restaurant_id: restaurantId, p_menu_item_id: item.id }),
     ]);
-    if (variantResult.error || linkResult.error) {
+    if (variantResult.error || linkResult.error || stockOptionResult.error) {
       setNotice({
         message:
           variantResult.error?.message ??
           linkResult.error?.message ??
+          stockOptionResult.error?.message ??
           "Gagal memuat opsi menu.",
         type: "error",
       });
       setSaving(false);
       return;
     }
+    const { data: ingredientRows, error: ingredientError } = await supabase.rpc(
+      "get_order_menu_ingredients",
+      { p_restaurant_id: restaurantId, p_menu_item_id: item.id },
+    );
+    if (ingredientError) {
+      setNotice({ message: ingredientError.message, type: "error" });
+      setSaving(false);
+      return;
+    }
     const groupIds = (linkResult.data ?? []).map((link) => link.addon_group_id);
     let loadedGroups: AddonGroup[] = [];
     if (groupIds.length) {
+      let groupsQuery = supabase.from("menu_addon_groups").select("id, name, min_selections, max_selections, category_id").in("id", groupIds).eq("is_active", true);
+      groupsQuery = item.category_id ? groupsQuery.or(`category_id.is.null,category_id.eq.${item.category_id}`) : groupsQuery.is("category_id", null);
       const [groupResult, addonResult] = await Promise.all([
-        supabase
-          .from("menu_addon_groups")
-          .select("id, name, min_selections, max_selections")
-          .in("id", groupIds)
-          .eq("is_active", true),
+        groupsQuery,
         supabase
           .from("menu_addons")
           .select("id, addon_group_id, name, price_delta")
@@ -1608,14 +1674,86 @@ const RestaurantOperations = ({
     setProductDialog(item);
     setVariants(availableVariants);
     setSelectedVariantId("");
+    const loadedIngredients = (ingredientRows ?? []) as RecipeIngredient[];
+    setRecipeIngredients(loadedIngredients);
+    setExcludedIngredientIds([]);
     setAddonGroups(loadedGroups);
+    setOptionStockAvailability(Object.fromEntries((stockOptionResult.data ?? []).map((row: { option_type: string; option_id: string; is_available: boolean }) => [`${row.option_type}:${row.option_id}`, row.is_available])));
     setSelectedAddonIds({});
     setSelectedItemNote("");
     setSelectedQuantity(1);
     setSaving(false);
   };
 
-  const addConfiguredProduct = () => {
+  const visibleRecipeIngredients = useMemo(() => {
+    const amounts = new Map<string, { name: string; quantity: number }>();
+    recipeIngredients
+      .filter((ingredient) => ingredient.menu_variant_id === null)
+      .forEach((ingredient) => amounts.set(ingredient.inventory_item_id, {
+        name: ingredient.name,
+        quantity: Number(ingredient.quantity_change),
+      }));
+    recipeIngredients
+      .filter((ingredient) => ingredient.menu_variant_id === selectedVariantId)
+      .forEach((ingredient) => {
+        const current = amounts.get(ingredient.inventory_item_id);
+        amounts.set(ingredient.inventory_item_id, {
+          name: ingredient.name,
+          quantity: (current?.quantity ?? 0) + Number(ingredient.quantity_change),
+        });
+      });
+    return [...amounts.entries()]
+      .filter(([, value]) => value.quantity > 0)
+      .map(([inventory_item_id, value]) => ({ inventory_item_id, name: value.name }));
+  }, [recipeIngredients, selectedVariantId]);
+
+  const selectProductVariant = (variantId: string) => {
+    setSelectedVariantId(variantId);
+    setExcludedIngredientIds([]);
+  };
+
+  const toggleAddonChoice = (group: AddonGroup, addonId: string) => {
+    setSelectedAddonIds((current) => {
+      const currentIds = current[group.id] ?? [];
+      if (currentIds.includes(addonId)) return { ...current, [group.id]: currentIds.filter((id) => id !== addonId) };
+      if (group.max_selections <= 0) return current;
+      const nextIds = currentIds.length >= group.max_selections
+        ? [...currentIds.slice(0, group.max_selections - 1), addonId]
+        : [...currentIds, addonId];
+      return { ...current, [group.id]: nextIds };
+    });
+  };
+
+  const getMenuCapacity = async (line: Pick<CartLine, "item" | "variantId" | "addons" | "excludedIngredientIds">, reservedLines: CartLine[] = []) => {
+    const { data, error } = await supabase.rpc("get_order_menu_stock_capacity", {
+      p_restaurant_id: restaurantId,
+      p_menu_item_id: line.item.id,
+      p_variant_id: line.variantId,
+      p_addon_ids: line.addons.map((addon) => addon.id),
+      p_excluded_inventory_ids: line.excludedIngredientIds,
+      p_reserved_items: reservedLines.map((reserved) => ({ menu_item_id: reserved.item.id, variant_id: reserved.variantId, addon_ids: reserved.addons.map((addon) => addon.id), excluded_inventory_ids: reserved.excludedIngredientIds, quantity: reserved.quantity })),
+    });
+    if (error) throw error;
+    return Number(data ?? 0);
+  };
+
+  useEffect(() => {
+    let active = true;
+    if (!productDialog) { setSelectedStockCapacity(null); return () => { active = false; }; }
+    const variant = variants.find((entry) => entry.id === selectedVariantId);
+    const addons = addonGroups.flatMap((group) => (selectedAddonIds[group.id] ?? []).map((id) => group.options.find((option) => option.id === id)).filter((option): option is AddonOption => Boolean(option)));
+    void getMenuCapacity({ item: productDialog, variantId: variant?.id ?? null, addons, excludedIngredientIds }, [...cart, ...orderAdditionCart]).then((capacity) => { if (active) setSelectedStockCapacity(capacity); }).catch(() => { if (active) setSelectedStockCapacity(0); });
+    return () => { active = false; };
+  }, [productDialog?.id, selectedVariantId, selectedAddonIds, excludedIngredientIds, restaurantId, cart, orderAdditionCart]);
+
+  useEffect(() => {
+    let active = true;
+    const lines = [...cart, ...orderAdditionCart];
+    void Promise.all(lines.map(async (line) => [line.key, await getMenuCapacity(line, lines.filter((other) => other.key !== line.key)).catch(() => 0)] as const)).then((entries) => { if (active) setCartStockCapacities(Object.fromEntries(entries)); });
+    return () => { active = false; };
+  }, [cart, orderAdditionCart, restaurantId]);
+
+  const addConfiguredProduct = async () => {
     if (!productDialog) return;
     const variant = variants.find((option) => option.id === selectedVariantId);
     const addons = addonGroups.flatMap((group) =>
@@ -1635,6 +1773,24 @@ const RestaurantOperations = ({
       });
       return;
     }
+    const omittedIngredients = visibleRecipeIngredients
+      .filter((ingredient) => excludedIngredientIds.includes(ingredient.inventory_item_id))
+      .map((ingredient) => ingredient.name);
+    const kitchenNotes = [
+      omittedIngredients.length ? `Tidak menggunakan: ${omittedIngredients.join(", ")}` : "",
+      selectedItemNote.trim(),
+    ].filter(Boolean).join(". ");
+    const capacityLine = { item: productDialog, variantId: variant?.id ?? null, addons, excludedIngredientIds: [...excludedIngredientIds] };
+    try {
+      const maxQuantity = await getMenuCapacity(capacityLine, [...cart, ...orderAdditionCart]);
+      if (selectedQuantity > maxQuantity) {
+        setNotice({ message: `Stok tersisa hanya cukup untuk ${maxQuantity} porsi dengan pilihan ini.`, type: "error" });
+        return;
+      }
+    } catch (error) {
+      setNotice({ message: error instanceof Error ? error.message : "Stok menu gagal diperiksa.", type: "error" });
+      return;
+    }
     const configuredLine = {
       key: crypto.randomUUID(),
       item: productDialog,
@@ -1643,7 +1799,8 @@ const RestaurantOperations = ({
       variantName: variant?.name ?? null,
       unitPrice: Number(variant?.price ?? productDialog.base_price),
       addons,
-      notes: selectedItemNote.trim(),
+      notes: kitchenNotes,
+      excludedIngredientIds: [...excludedIngredientIds],
     };
     if (addToOrderTarget)
       setOrderAdditionCart((current) => [...current, configuredLine]);
@@ -1662,6 +1819,37 @@ const RestaurantOperations = ({
         )
         .filter((line) => line.quantity > 0),
     );
+
+  const increaseSelectedQuantity = async () => {
+    if (!productDialog) return;
+    const variant = variants.find((entry) => entry.id === selectedVariantId);
+    const addons = addonGroups.flatMap((group) => (selectedAddonIds[group.id] ?? []).map((id) => group.options.find((option) => option.id === id)).filter((option): option is AddonOption => Boolean(option)));
+    try {
+      const maxQuantity = await getMenuCapacity({ item: productDialog, variantId: variant?.id ?? null, addons, excludedIngredientIds }, [...cart, ...orderAdditionCart]);
+      if (selectedQuantity >= maxQuantity) {
+        setNotice({ message: `Stok saat ini hanya mencukupi maksimal ${maxQuantity} porsi untuk pilihan ini.`, type: "error" });
+        return;
+      }
+      setSelectedQuantity((quantity) => quantity + 1);
+    } catch (error) {
+      setNotice({ message: error instanceof Error ? error.message : "Stok menu gagal diperiksa.", type: "error" });
+    }
+  };
+
+  const increaseCartLineQuantity = async (line: CartLine, isOrderAddition = false) => {
+    try {
+      const reserved = [...cart, ...orderAdditionCart].filter((entry) => entry.key !== line.key);
+      const maxQuantity = await getMenuCapacity(line, reserved);
+      if (line.quantity >= maxQuantity) {
+        setNotice({ message: `Stok hanya mencukupi maksimal ${maxQuantity} porsi untuk pilihan ini.`, type: "error" });
+        return;
+      }
+      if (isOrderAddition) setOrderAdditionCart((current) => current.map((entry) => entry.key === line.key ? { ...entry, quantity: entry.quantity + 1 } : entry));
+      else changeQuantity(line.key, 1);
+    } catch (error) {
+      setNotice({ message: error instanceof Error ? error.message : "Stok menu gagal diperiksa.", type: "error" });
+    }
+  };
 
   const changeLineNote = (lineKey: string, value: string) =>
     setCart((current) =>
@@ -1745,10 +1933,11 @@ const RestaurantOperations = ({
         p_restaurant_id: restaurantId,
         p_service_type: serviceType,
         p_items: cart.map(
-          ({ item, quantity, variantId, addons, notes: itemNotes }) => ({
+          ({ item, quantity, variantId, addons, notes: itemNotes, excludedIngredientIds: excludedIds }) => ({
             menu_item_id: item.id,
             quantity,
             notes: itemNotes.trim() || null,
+            excluded_inventory_item_ids: excludedIds,
             ...(variantId ? { variant_id: variantId } : {}),
             addons: addons.map((addon) => ({
               addon_id: addon.id,
@@ -1803,6 +1992,14 @@ const RestaurantOperations = ({
           details: [
             ...(line.variantName ? [`Varian: ${line.variantName}`] : []),
             ...line.addons.map((addon) => `Add-on: ${addon.name}`),
+            ...(serviceType === "takeaway"
+              ? takeawayPackaging
+                  .filter((row) => row.menu_item_id === line.item.id)
+                  .map(
+                    (row) =>
+                      `Kemasan: ${row.packaging_name} (${Number(row.quantity)} × ${rupiah(Number(row.unit_price))})`,
+                  )
+              : []),
           ],
           notes: line.notes || null,
         })),
@@ -1981,6 +2178,7 @@ const RestaurantOperations = ({
       const [
         { data: variants, error: variantError },
         { data: addons, error: addonError },
+        { data: packaging, error: packagingError },
         { data: kitchenStatuses, error: kitchenStatusError },
       ] = itemIds.length
         ? await Promise.all([
@@ -1994,6 +2192,11 @@ const RestaurantOperations = ({
               .select("order_item_id, addon_name, quantity, unit_price, notes")
               .in("order_item_id", itemIds)
               .eq("restaurant_id", restaurantId),
+            supabase
+              .from("order_item_packaging")
+              .select("order_item_id, packaging_name, quantity, unit_price")
+              .in("order_item_id", itemIds)
+              .eq("restaurant_id", restaurantId),
             supabase.rpc("get_order_item_kitchen_statuses", {
               p_order_id: orderId,
             }),
@@ -2002,9 +2205,10 @@ const RestaurantOperations = ({
             { data: [], error: null },
             { data: [], error: null },
             { data: [], error: null },
+            { data: [], error: null },
           ];
       const error =
-        itemError ?? variantError ?? addonError ?? kitchenStatusError;
+        itemError ?? variantError ?? addonError ?? packagingError ?? kitchenStatusError;
       if (error) setNotice({ message: error.message, type: "error" });
       const kitchenStatusByItem = new Map<string, string>(
         (kitchenStatuses ?? []).map(
@@ -2043,6 +2247,9 @@ const RestaurantOperations = ({
             ),
             addons: (addons ?? []).filter(
               (addon) => addon.order_item_id === item.id,
+            ),
+            packaging: (packaging ?? []).filter(
+              (component) => component.order_item_id === item.id,
             ),
           };
         }),
@@ -2144,6 +2351,10 @@ const RestaurantOperations = ({
             (addon) =>
               `Add-on: ${addon.addon_name}${Number(addon.unit_price) > 0 ? ` (+${rupiah(Number(addon.unit_price) * Number(addon.quantity))})` : ""}`,
           ),
+          ...item.packaging.map(
+            (component) =>
+              `Kemasan: ${component.packaging_name} (${Number(component.quantity)} × ${rupiah(Number(component.unit_price))})`,
+          ),
         ],
         notes: item.notes,
         lineTotal:
@@ -2152,6 +2363,11 @@ const RestaurantOperations = ({
             item.addons.reduce(
               (sum, addon) =>
                 sum + Number(addon.unit_price) * Number(addon.quantity),
+              0,
+            ) +
+            item.packaging.reduce(
+              (sum, component) =>
+                sum + Number(component.quantity) * Number(component.unit_price),
               0,
             )),
       })),
@@ -2231,10 +2447,11 @@ const RestaurantOperations = ({
       {
         p_order_id: addToOrderTarget.id,
         p_items: orderAdditionCart.map(
-          ({ item, quantity, variantId, addons, notes: itemNotes }) => ({
+          ({ item, quantity, variantId, addons, notes: itemNotes, excludedIngredientIds: excludedIds }) => ({
             menu_item_id: item.id,
             quantity,
             notes: itemNotes.trim() || null,
+            excluded_inventory_item_ids: excludedIds,
             ...(variantId ? { variant_id: variantId } : {}),
             addons: addons.map((addon) => ({
               addon_id: addon.id,
@@ -3021,7 +3238,8 @@ const RestaurantOperations = ({
                             <IconButton
                               size="medium"
                               aria-label={"Tambah " + line.item.name}
-                              onClick={() => changeQuantity(line.key, 1)}
+                              disabled={line.quantity >= (cartStockCapacities[line.key] ?? 999999)}
+                              onClick={() => void increaseCartLineQuantity(line)}
                               sx={{
                                 width: 40,
                                 height: 40,
@@ -3055,7 +3273,7 @@ const RestaurantOperations = ({
                         onChange={(event) =>
                           changeLineNote(line.key, event.target.value)
                         }
-                        placeholder="Contoh: nasi goreng tanpa timun"
+                        placeholder="Contoh: tanpa pedas, sambal dipisah"
                         slotProps={{ htmlInput: { maxLength: 200 } }}
                         label="Catatan untuk dapur (opsional)"
                         sx={{
@@ -3429,6 +3647,31 @@ const RestaurantOperations = ({
                             ))}
                           </Box>
                         )}
+                        {serviceType === "takeaway" &&
+                          takeawayPackaging.some(
+                            (row) => row.menu_item_id === line.item.id,
+                          ) && (
+                            <Box sx={{ mt: 0.25 }}>
+                              <Typography
+                                variant="caption"
+                                sx={{ display: "block", fontWeight: 750, color: "#51483f" }}
+                              >
+                                Kemasan takeaway:
+                              </Typography>
+                              {takeawayPackaging
+                                .filter((row) => row.menu_item_id === line.item.id)
+                                .map((row) => (
+                                  <Typography
+                                    key={row.inventory_item_id}
+                                    variant="caption"
+                                    color="text.secondary"
+                                    sx={{ display: "block", pl: 0.5 }}
+                                  >
+                                    - {row.packaging_name} · {Number(row.quantity)} × {rupiah(Number(row.unit_price))}
+                                  </Typography>
+                                ))}
+                            </Box>
+                          )}
                         {line.notes && (
                           <Typography
                             variant="caption"
@@ -3451,7 +3694,8 @@ const RestaurantOperations = ({
                             line.addons.reduce(
                               (sum, addon) => sum + Number(addon.price_delta),
                               0,
-                            )) *
+                            ) +
+                            packagingPriceForLine(line)) *
                             line.quantity,
                         )}
                       </Typography>
@@ -3823,11 +4067,11 @@ const RestaurantOperations = ({
                   boxShadow: "0 2px 8px rgba(50,35,22,.08)",
                 }}
               />
-              {productDialog?.image_url ? (
+              {(variants.find((variant) => variant.id === selectedVariantId)?.image_url || productDialog?.image_url) ? (
                 <Box
                   component="img"
-                  src={productDialog.image_url}
-                  alt={productDialog.name}
+                  src={variants.find((variant) => variant.id === selectedVariantId)?.image_url || productDialog?.image_url || undefined}
+                  alt={productDialog?.name ?? ""}
                   sx={{
                     position: "absolute",
                     top: -10,
@@ -3906,9 +4150,8 @@ const RestaurantOperations = ({
                   </Typography>
                   <IconButton
                     aria-label="Tambah jumlah"
-                    onClick={() =>
-                      setSelectedQuantity((quantity) => quantity + 1)
-                    }
+                    disabled={selectedStockCapacity !== null && selectedQuantity >= selectedStockCapacity}
+                    onClick={() => void increaseSelectedQuantity()}
                     sx={{
                       width: 48,
                       height: 48,
@@ -3920,6 +4163,7 @@ const RestaurantOperations = ({
                   </IconButton>
                 </Stack>
               </Stack>
+              {selectedStockCapacity !== null && selectedStockCapacity < 999999 && <Typography variant="caption" color="text.secondary">Stok tersedia untuk pilihan ini: {selectedStockCapacity} porsi</Typography>}
               {productDialog?.description && (
                 <Box sx={{ pt: 1.5, borderTop: "1px solid #eee9e4" }}>
                   <Typography
@@ -3940,17 +4184,20 @@ const RestaurantOperations = ({
               {variants.length > 0 && (
                 <Box>
                   <Typography sx={{ mb: 0.4, fontWeight: 800 }}>
-                    Pilih varian (opsional)
+                    Pilih varian
                   </Typography>
                   <Stack spacing={0.75}>
+                    <Button fullWidth variant="outlined" onClick={() => selectProductVariant("")} sx={{ minHeight: 50, px: 1.5, borderRadius: 2.25, justifyContent: "space-between", textAlign: "left", borderColor: selectedVariantId === "" ? "#b45309" : "#e8e1d9", bgcolor: selectedVariantId === "" ? "#fff7ed" : "#fff", color: "#302922" }}><Stack direction="row" spacing={1} sx={{ alignItems: "center" }}><Box sx={{ width: 18, height: 18, borderRadius: "50%", border: selectedVariantId === "" ? "5px solid #b45309" : "2px solid #c8beb3", bgcolor: "#fff" }}/><Typography sx={{ fontWeight: 750 }}>Reguler</Typography></Stack><Typography sx={{ fontWeight: 800, color: "#a64b0b" }}>{rupiah(Number(productDialog?.base_price ?? 0))}</Typography></Button>
                     {variants.map((variant) => {
                       const selected = selectedVariantId === variant.id;
+                      const outOfStock = optionStockAvailability[`variant:${variant.id}`] === false;
                       return (
                         <Button
                           key={variant.id}
                           fullWidth
+                          disabled={outOfStock}
                           variant={selected ? "contained" : "outlined"}
-                          onClick={() => setSelectedVariantId(variant.id)}
+                          onClick={() => selectProductVariant(variant.id)}
                           sx={{
                             minHeight: 50,
                             px: 1.5,
@@ -3989,6 +4236,7 @@ const RestaurantOperations = ({
                               sx={{ fontWeight: selected ? 800 : 650 }}
                             >
                               {variant.name}
+                              {outOfStock ? " · Stok habis" : ""}
                               {variant.is_default ? " · Favorit" : ""}
                             </Typography>
                           </Stack>
@@ -4025,114 +4273,65 @@ const RestaurantOperations = ({
                           {group.name}
                         </Typography>
                       </Box>
-                      <Chip
-                        size="small"
-                        variant="outlined"
-                        label={`${selectedIds.length} dipilih`}
-                        sx={{ fontWeight: 700 }}
-                      />
                     </Stack>
-                    <Stack spacing={0.65}>
+                    <Stack spacing={0.75}>
                       {group.options.map((option) => {
                         const checked = selectedIds.includes(option.id);
-                        const limitReached =
-                          !checked &&
-                          selectedIds.length >= group.max_selections;
+                        const outOfStock = optionStockAvailability[`addon:${option.id}`] === false;
                         return (
-                          <Card
-                            component="label"
+                          <Button
+                            fullWidth
+                            disabled={outOfStock}
+                            onClick={() => toggleAddonChoice(group, option.id)}
                             key={option.id}
                             variant="outlined"
                             sx={{
+                              px: 1.5,
+                              minHeight: 50,
+                              justifyContent: "space-between",
+                              textAlign: "left",
                               borderRadius: 2.25,
-                              borderColor: checked ? "transparent" : "#e9e3dc",
-                              bgcolor: checked ? "#fff8f0" : "#fff",
-                              boxShadow: checked
-                                ? "0 0 0 1px rgba(180,83,9,.08)"
-                                : "none",
-                              transition: "all 150ms ease",
-                              cursor: limitReached ? "not-allowed" : "pointer",
-                              "&:hover": {
-                                bgcolor: limitReached
-                                  ? checked
-                                    ? "#fff8f0"
-                                    : "#fff"
-                                  : "#fff8f0",
-                              },
+                              borderColor: checked ? "#b45309" : "#e8e1d9",
+                              bgcolor: checked ? "#fff7ed" : "#fff",
+                              color: "#302922",
+                              textTransform: "none",
+                              boxShadow: "none",
+                              cursor: outOfStock ? "not-allowed" : "pointer",
+                              "&:hover": { bgcolor: checked ? "#fff1df" : "#faf8f5", boxShadow: "none" },
                             }}
                           >
-                            <CardContent
-                              sx={{ p: 0.6, "&:last-child": { pb: 0.6 } }}
-                            >
                               <Stack
                                 direction="row"
                                 sx={{
                                   alignItems: "center",
                                   justifyContent: "space-between",
-                                  minHeight: 44,
-                                  gap: 1,
+                                  width: "100%",
                                 }}
                               >
                                 <Stack
                                   direction="row"
-                                  spacing={0.3}
+                                  spacing={1}
                                   sx={{ alignItems: "center", minWidth: 0 }}
                                 >
-                                  <Checkbox
-                                    checked={checked}
-                                    disabled={limitReached}
-                                    onChange={() =>
-                                      setSelectedAddonIds((current) => {
-                                        const currentIds =
-                                          current[group.id] ?? [];
-                                        if (currentIds.includes(option.id))
-                                          return {
-                                            ...current,
-                                            [group.id]: currentIds.filter(
-                                              (id) => id !== option.id,
-                                            ),
-                                          };
-                                        if (
-                                          currentIds.length >=
-                                          group.max_selections
-                                        )
-                                          return current;
-                                        return {
-                                          ...current,
-                                          [group.id]: [
-                                            ...currentIds,
-                                            option.id,
-                                          ],
-                                        };
-                                      })
-                                    }
-                                    sx={{
-                                      p: 0.75,
-                                      color: "#a8a098",
-                                      "&.Mui-checked": { color: "#b45309" },
-                                    }}
-                                  />
+                                  <Box sx={{ width: 18, height: 18, flexShrink: 0, borderRadius: "50%", border: checked ? "5px solid #b45309" : "2px solid #c8beb3", bgcolor: "#fff" }} />
                                   <Typography
                                     variant="body2"
                                     sx={{
-                                      fontWeight: checked ? 750 : 600,
-                                      color: limitReached
+                                      fontWeight: checked ? 800 : 650,
+                                      color: outOfStock
                                         ? "text.disabled"
                                         : "text.primary",
                                     }}
                                   >
-                                    {option.name}
+                                    {option.name}{outOfStock ? " · Stok habis" : ""}
                                   </Typography>
                                 </Stack>
                                 <Typography
                                   variant="body2"
                                   sx={{
-                                    pr: 1,
                                     flexShrink: 0,
-                                    fontWeight: 750,
-                                    color: Number(option.price_delta)
-                                      ? "#6b5d50"
-                                      : "#76836e",
+                                    fontWeight: 800,
+                                    color: "#a64b0b",
                                   }}
                                 >
                                   {Number(option.price_delta)
@@ -4140,18 +4339,34 @@ const RestaurantOperations = ({
                                     : "Gratis"}
                                 </Typography>
                               </Stack>
-                            </CardContent>
-                          </Card>
+                          </Button>
                         );
                       })}
                     </Stack>
                   </Box>
                 );
               })}
+              {visibleRecipeIngredients.length > 0 && (
+                <Box>
+                  <Typography sx={{ mb: 0.4, fontWeight: 800 }}>Bahan menu</Typography>
+                  <Typography variant="caption" color="text.secondary">Semua bahan terpilih. Hilangkan centang jika pelanggan meminta tanpa bahan tersebut.</Typography>
+                  <Stack spacing={0.65} sx={{ mt: 0.8 }}>
+                    {visibleRecipeIngredients.map((ingredient) => {
+                      const included = !excludedIngredientIds.includes(ingredient.inventory_item_id);
+                      return <Card component="label" key={ingredient.inventory_item_id} variant="outlined" sx={{ borderRadius: 2.25, borderColor: included ? "#e9e3dc" : "#f3c7b8", bgcolor: included ? "#fff" : "#fff7f4", cursor: "pointer" }}>
+                        <Stack direction="row" sx={{ alignItems: "center", minHeight: 44, px: 0.75 }}>
+                          <Checkbox checked={included} onChange={() => setExcludedIngredientIds((current) => included ? [...current, ingredient.inventory_item_id] : current.filter((id) => id !== ingredient.inventory_item_id))} sx={{ color: "#a8a098", "&.Mui-checked": { color: "#b45309" } }} />
+                          <Typography variant="body2" sx={{ fontWeight: 650 }}>{ingredient.name}</Typography>
+                        </Stack>
+                      </Card>;
+                    })}
+                  </Stack>
+                </Box>
+              )}
               <TextField
                 fullWidth
                 label="Catatan untuk dapur (opsional)"
-                placeholder="Contoh: nasi goreng tanpa timun"
+                placeholder="Contoh: tanpa pedas, sambal dipisah"
                 value={selectedItemNote}
                 onChange={(event) => setSelectedItemNote(event.target.value)}
                 multiline
@@ -4233,36 +4448,24 @@ const RestaurantOperations = ({
           background: "linear-gradient(115deg,#fffaf3 0%,#f4e4d2 100%)",
         }}
       >
-        <CardContent
-          sx={{
-            px: { xs: 1.25, sm: 1.5 },
-            py: { xs: 1.1, sm: 1.25 },
-            "&:last-child": { pb: { xs: 1.1, sm: 1.25 } },
-            display: "flex",
-            alignItems: "center",
-          }}
-        >
-          <TextField
-            fullWidth
-            value={orderSearch}
-            onChange={(event) => setOrderSearch(event.target.value)}
-            placeholder="Cari nomor pesanan, meja, atau pelanggan"
-            slotProps={{
-              input: {
-                startAdornment: (
-                  <SearchRoundedIcon sx={{ mr: 1, color: "#8b7764" }} />
-                ),
-              },
-            }}
-            sx={{
-              maxWidth: 560,
-              "& .MuiOutlinedInput-root": {
-                minHeight: 42,
-                borderRadius: 2.5,
-                bgcolor: "rgba(255,255,255,.82)",
-              },
-            }}
-          />
+        <CardContent sx={{ px: { xs: 1.1, sm: 1.5 }, py: { xs: 1.1, sm: 1.25 }, "&:last-child": { pb: { xs: 1.1, sm: 1.25 } } }}>
+          <Stack direction={{ xs: "column", md: "row" }} spacing={1} sx={{ alignItems: { md: "center" }, justifyContent: "space-between" }}>
+            <TextField
+              fullWidth
+              value={orderSearch}
+              onChange={(event) => setOrderSearch(event.target.value)}
+              placeholder="Cari nomor pesanan, meja, atau pelanggan"
+              slotProps={{ input: { startAdornment: <SearchRoundedIcon sx={{ mr: 1, color: "#8b7764" }} /> } }}
+              sx={{
+              maxWidth: { md: 560 },
+                "& .MuiOutlinedInput-root": {
+                  minHeight: 40,
+                  borderRadius: 2.25,
+                  bgcolor: "rgba(255,255,255,.88)",
+                },
+              }}
+            />
+          </Stack>
         </CardContent>
       </Card>
       <Card
@@ -4273,7 +4476,7 @@ const RestaurantOperations = ({
           overflow: "hidden",
         }}
       >
-        <CardContent sx={{ p: { xs: 1.5, md: 2.5 } }}>
+        <CardContent sx={{ p: { xs: 1, md: 1.5 } }}>
           <Tabs
             value={statusFilter}
             onChange={(_, value: string) => setStatusFilter(value)}
@@ -4281,7 +4484,7 @@ const RestaurantOperations = ({
             scrollButtons="auto"
             allowScrollButtonsMobile
             sx={{
-              minHeight: 52,
+              minHeight: 44,
               borderBottom: "1px solid #eee7df",
               "& .MuiTabs-indicator": {
                 height: 3,
@@ -4289,7 +4492,7 @@ const RestaurantOperations = ({
                 bgcolor: "#b45309",
               },
               "& .MuiTab-root": {
-                minHeight: 52,
+                minHeight: 44,
                 textTransform: "none",
                 fontWeight: 750,
                 px: 1.5,
@@ -4340,17 +4543,17 @@ const RestaurantOperations = ({
                           "& .MuiBadge-badge": {
                             position: "static",
                             transform: "none",
-                            minWidth: 27,
-                            height: 27,
-                            px: 0.6,
-                            borderRadius: 2,
+                            minWidth: 22,
+                            height: 22,
+                            px: 0.45,
+                            borderRadius: 1.5,
                             bgcolor:
                               statusFilter === tab.value
                                 ? "#b45309"
                                 : "#f2eee9",
                             color:
                               statusFilter === tab.value ? "#fff" : "#74695f",
-                            fontSize: 13,
+                            fontSize: 11,
                             fontWeight: 900,
                           },
                         }}
@@ -4390,8 +4593,8 @@ const RestaurantOperations = ({
               </Typography>
             </Box>
           ) : (
-            <Stack spacing={1.25} sx={{ pt: 2 }}>
-              {visibleOrders.map((order) => {
+            <Stack spacing={0.75} sx={{ pt: 1.25 }}>
+              {pagedOrders.map((order) => {
                 const outstanding = Math.max(
                   0,
                   Number(order.total_amount) - Number(order.paid_amount ?? 0),
@@ -4442,13 +4645,13 @@ const RestaurantOperations = ({
                   >
                     <CardContent
                       sx={{
-                        p: { xs: 1.25, sm: 1.5 },
-                        "&:last-child": { pb: { xs: 1.25, sm: 1.5 } },
+                        p: { xs: 1, sm: 1.15 },
+                        "&:last-child": { pb: { xs: 1, sm: 1.15 } },
                       }}
                     >
                       <Stack
-                        direction={{ xs: "column", md: "row" }}
-                        spacing={{ xs: 1, md: 1.5 }}
+                        direction={{ xs: "row", md: "row" }}
+                        spacing={{ xs: 0.75, md: 1 }}
                         sx={{
                           justifyContent: "space-between",
                           alignItems: { md: "center" },
@@ -4462,8 +4665,8 @@ const RestaurantOperations = ({
                           <Avatar
                             variant="rounded"
                             sx={{
-                              width: 40,
-                              height: 40,
+                              width: 34,
+                              height: 34,
                               borderRadius: 1.75,
                               bgcolor: "#fbefe4",
                               color: "#a64b0b",
@@ -4528,14 +4731,14 @@ const RestaurantOperations = ({
                               ·{" "}
                               {new Date(order.created_at).toLocaleString(
                                 "id-ID",
-                                { dateStyle: "medium", timeStyle: "short" },
+                                { dateStyle: "short", timeStyle: "short" },
                               )}
                             </Typography>
                           </Box>
                         </Stack>
                         <Stack
-                          direction={{ xs: "column", sm: "row" }}
-                          spacing={1}
+                          direction="row"
+                          spacing={0.75}
                           sx={{
                             justifyContent: "space-between",
                             alignItems: { xs: "stretch", sm: "center" },
@@ -4543,33 +4746,14 @@ const RestaurantOperations = ({
                           }}
                         >
                           <Stack
-                            direction="row"
-                            spacing={1.25}
+                            direction={{ xs: "column", sm: "row" }}
+                            spacing={0.65}
                             sx={{
                               alignItems: "center",
-                              justifyContent: {
-                                xs: "space-between",
-                                sm: "flex-end",
-                              },
+                              justifyContent: "flex-end",
                             }}
                           >
-                            <Typography
-                              sx={{
-                                color: unpaid ? "#c62828" : "#267047",
-                                fontSize: { xs: 14, sm: 16 },
-                                fontWeight: 1000,
-                                fontStyle: "italic",
-                                letterSpacing: ".08em",
-                                lineHeight: 1,
-                                transform: "rotate(-5deg)",
-                                whiteSpace: "nowrap",
-                                textShadow: unpaid
-                                  ? "1px 1px 0 #ffdddd"
-                                  : "1px 1px 0 #ddf4e4",
-                              }}
-                            >
-                              {unpaid ? "BELUM LUNAS" : "LUNAS"}
-                            </Typography>
+                            <Chip size="small" label={unpaid ? "Belum lunas" : "Lunas"} color={unpaid ? "error" : "success"} sx={{ fontWeight: 750, minWidth: 78, height: 21, "& .MuiChip-label": { px: 0.8 } }} />
                             <Box sx={{ textAlign: "right", minWidth: 112 }}>
                               <Typography
                                 variant="caption"
@@ -4582,7 +4766,7 @@ const RestaurantOperations = ({
                                 sx={{
                                   fontWeight: 900,
                                   color: "#a64b0b",
-                                  fontSize: 18,
+                                  fontSize: 15,
                                   lineHeight: 1.2,
                                 }}
                               >
@@ -4598,31 +4782,34 @@ const RestaurantOperations = ({
               })}
             </Stack>
           )}
+          {orderPagination}
         </CardContent>
       </Card>
       <Dialog
         open={Boolean(selectedOrder)}
         onClose={() => setSelectedOrder(null)}
         fullWidth
-        maxWidth="md"
-        sx={{ "& .MuiDialog-paper": { borderRadius: 3.5, overflow: "hidden" } }}
+        maxWidth="lg"
+        slotProps={{ paper: { sx: { borderRadius: 3, overflow: "hidden", maxHeight: "calc(100dvh - 24px)", m: 1.5 } } }}
       >
         <DialogTitle
+          component="div"
           sx={{
-            px: { xs: 2.5, sm: 3.5 },
-            py: 2.25,
-            bgcolor: "#fbf7f2",
+            px: { xs: 1.5, sm: 2 },
+            py: 1.25,
+            background: "linear-gradient(115deg,#fff8ef 0%,#f5e6d6 100%)",
             borderBottom: "1px solid #eee6de",
           }}
         >
-          <Stack direction="row" spacing={1.5} sx={{ alignItems: "center" }}>
-            <Avatar sx={{ bgcolor: "#f7e7d8", color: "#a64b0b" }}>
-              <ReceiptLongOutlinedIcon />
+          <Stack direction="row" spacing={0.9} sx={{ alignItems: "center", flexWrap: "wrap" }}>
+            <Avatar variant="rounded" sx={{ width: 38, height: 38, borderRadius: 1.75, bgcolor: "#f7e7d8", color: "#a64b0b" }}>
+              <ReceiptLongOutlinedIcon fontSize="small" />
             </Avatar>
-            <Box sx={{ flex: 1 }}>
-              <Typography variant="h6" sx={{ fontWeight: 900 }}>
-                Detail pesanan
+            <Box sx={{ flex: 1, minWidth: { xs: "calc(100% - 52px)", sm: 180 } }}>
+              <Typography variant="subtitle1" sx={{ fontWeight: 900, lineHeight: 1.15 }}>
+                {selectedOrder?.invoice_number || "Detail pesanan"}
               </Typography>
+              {selectedOrder?.order_number && <Typography variant="caption" color="text.secondary">{selectedOrder.order_number}</Typography>}
             </Box>
             {selectedOrder && (
               <>
@@ -4636,6 +4823,7 @@ const RestaurantOperations = ({
                   }
                   sx={{
                     fontWeight: 750,
+                    height: 24,
                     borderColor:
                       selectedOrder.service_type === "dine_in"
                         ? "#e7ddd2"
@@ -4654,22 +4842,24 @@ const RestaurantOperations = ({
                   <Chip
                     color={orderStatusDisplay(selectedOrder).color}
                     label={orderStatusDisplay(selectedOrder).label}
+                    size="small"
+                    sx={{ height: 24, fontWeight: 750 }}
                   />
                 )}
               </>
             )}
           </Stack>
         </DialogTitle>
-        <DialogContent sx={{ p: { xs: 2, sm: 3 } }}>
+        <DialogContent sx={{ p: { xs: 1.25, sm: 1.75 }, overflowY: "auto" }}>
           <Box
             sx={{
-              mt: { xs: 1, sm: 1.5 },
+              mt: 0,
               display: "grid",
               gridTemplateColumns: {
                 xs: "1fr",
                 md: "minmax(0,1.1fr) minmax(300px,.9fr)",
               },
-              gap: 2.5,
+              gap: 1.25,
               alignItems: "start",
             }}
           >
@@ -4679,8 +4869,8 @@ const RestaurantOperations = ({
             >
               <Box
                 sx={{
-                  px: 2,
-                  py: 1.5,
+                px: 1.5,
+                  py: 1,
                   bgcolor: "#fbf8f4",
                   borderBottom: "1px solid #eee6de",
                 }}
@@ -4696,15 +4886,19 @@ const RestaurantOperations = ({
                   item
                 </Typography>
               </Box>
-              <Stack divider={<Divider flexItem />} sx={{ px: 2 }}>
+              <Stack divider={<Divider flexItem />} sx={{ px: 1.5 }}>
                 {orderItemBatches.map(([batchNumber, batchItems]) => (
-                  <Box key={batchNumber} sx={{ py: 1.25 }}>
+                  <Box key={batchNumber} sx={{ py: 0.85 }}>
                     <Stack
                       direction="row"
                       sx={{
                         alignItems: "center",
                         justifyContent: "space-between",
                         mb: 0.5,
+                        px: 1,
+                        py: 0.65,
+                        borderRadius: 1.75,
+                        bgcolor: batchNumber === 1 ? "#fff7ed" : "#f5f8fb",
                       }}
                     >
                       <Typography
@@ -4728,7 +4922,7 @@ const RestaurantOperations = ({
                     </Stack>
                     <Stack divider={<Divider flexItem />}>
                       {batchItems.map((item) => (
-                        <Box key={item.id} sx={{ py: 1.4 }}>
+                        <Box key={item.id} sx={{ py: 0.85, px: 1, border: "1px solid #eee7df", borderRadius: 2, bgcolor: "#fff", mb: 0.55 }}>
                           <Stack
                             direction="row"
                             sx={{ justifyContent: "space-between", gap: 2 }}
@@ -4755,8 +4949,9 @@ const RestaurantOperations = ({
                                   )}
                               </Stack>
                               {(item.variants.length > 0 ||
-                                item.addons.length > 0) && (
-                                <Stack spacing={0.25} sx={{ mt: 0.65 }}>
+                                item.addons.length > 0 ||
+                                item.packaging.length > 0) && (
+                                <Stack spacing={0.1} sx={{ mt: 0.35 }}>
                                   {item.variants.map((variant, index) => (
                                     <Typography
                                       key={`variant-${index}`}
@@ -4806,6 +5001,30 @@ const RestaurantOperations = ({
                                       })}
                                     </Box>
                                   )}
+                                  {item.packaging.length > 0 && (
+                                    <Box>
+                                      <Typography
+                                        variant="caption"
+                                        sx={{
+                                          display: "block",
+                                          fontWeight: 750,
+                                          color: "#51483f",
+                                        }}
+                                      >
+                                        Kemasan:
+                                      </Typography>
+                                      {item.packaging.map((component, index) => (
+                                        <Typography
+                                          key={`packaging-${index}`}
+                                          variant="caption"
+                                          color="text.secondary"
+                                          sx={{ display: "block", pl: 0.5 }}
+                                        >
+                                          - {component.packaging_name} · {Number(component.quantity)} × {rupiah(Number(component.unit_price))}
+                                        </Typography>
+                                      ))}
+                                    </Box>
+                                  )}
                                 </Stack>
                               )}
                               {item.notes && (
@@ -4834,7 +5053,21 @@ const RestaurantOperations = ({
                               <Typography sx={{ fontWeight: 750 }}>
                                 {rupiah(
                                   Number(item.quantity) *
-                                    Number(item.unit_price),
+                                    (Number(item.unit_price) +
+                                      item.addons.reduce(
+                                        (sum, addon) =>
+                                          sum +
+                                          Number(addon.unit_price) *
+                                            Number(addon.quantity),
+                                        0,
+                                      ) +
+                                      item.packaging.reduce(
+                                        (sum, component) =>
+                                          sum +
+                                          Number(component.quantity) *
+                                            Number(component.unit_price),
+                                        0,
+                                      )),
                                 )}
                               </Typography>
                             </Box>
@@ -4851,25 +5084,25 @@ const RestaurantOperations = ({
                 )}
               </Stack>
               {selectedOrder?.notes && (
-                <Alert severity="info" sx={{ m: 1.5 }}>
+              <Alert severity="info" sx={{ m: 1.25 }}>
                   Catatan pesanan: {selectedOrder.notes}
                 </Alert>
               )}
               {selectedOrder?.cancellation_reason && (
-                <Alert severity="error" sx={{ m: 1.5, mt: 0 }}>
+                <Alert severity="error" sx={{ m: 1.25, mt: 0 }}>
                   Dibatalkan · {selectedOrder.cancellation_reason}
                 </Alert>
               )}
             </Card>
-            <Stack spacing={1.5}>
+            <Stack spacing={1.1}>
               <Card
                 variant="outlined"
-                sx={{ p: 2.25, borderRadius: 3, bgcolor: "#fffdfb" }}
+                sx={{ p: 1.5, borderRadius: 2.5, bgcolor: "#fffdfb" }}
               >
-                <Typography sx={{ fontWeight: 850, mb: 1.35 }}>
+                <Typography sx={{ fontWeight: 850, mb: 0.8 }}>
                   Informasi Transaksi
                 </Typography>
-                <Stack spacing={1.05} divider={<Divider flexItem />}>
+                <Stack spacing={0.65} divider={<Divider flexItem />}>
                   <Stack
                     direction="row"
                     spacing={2}
@@ -4997,11 +5230,11 @@ const RestaurantOperations = ({
                   </Stack>
                 </Stack>
               </Card>
-              <Card variant="outlined" sx={{ p: 2.25, borderRadius: 3 }}>
-                <Typography sx={{ fontWeight: 850, mb: 1.5 }}>
+              <Card variant="outlined" sx={{ p: 1.5, borderRadius: 2.5 }}>
+                <Typography sx={{ fontWeight: 850, mb: 0.9 }}>
                   Rincian pembayaran
                 </Typography>
-                <Stack spacing={1.1}>
+                <Stack spacing={0.7}>
                   <Stack
                     direction="row"
                     sx={{ justifyContent: "space-between" }}
@@ -5074,6 +5307,11 @@ const RestaurantOperations = ({
                     sx={{
                       justifyContent: "space-between",
                       alignItems: "baseline",
+                      px: 1.2,
+                      py: 1,
+                      borderRadius: 2,
+                      background: "linear-gradient(120deg,#fff5e9 0%,#ffefd9 100%)",
+                      border: "1px solid #f2dfc7",
                     }}
                   >
                     <Typography sx={{ fontWeight: 850 }}>
@@ -5118,7 +5356,7 @@ const RestaurantOperations = ({
                 Number(selectedOrder.total_amount) ? (
                 <Card
                   variant="outlined"
-                  sx={{ p: 2, borderRadius: 3, bgcolor: "#fbfdfb" }}
+                  sx={{ p: 1.5, borderRadius: 2.5, bgcolor: "#fbfdfb" }}
                 >
                   <Typography sx={{ fontWeight: 850, mb: 1.25 }}>
                     Metode pembayaran
@@ -5135,7 +5373,7 @@ const RestaurantOperations = ({
                         setOrderPaymentMethod(event.target.value);
                         setCashReceived("");
                       }}
-                      sx={{ minHeight: 54, borderRadius: 2.5 }}
+                      sx={{ minHeight: 44, borderRadius: 2 }}
                     >
                       <MenuItem value="" disabled>
                         Pilih metode pembayaran
@@ -5210,8 +5448,8 @@ const RestaurantOperations = ({
         </DialogContent>
         <DialogActions
           sx={{
-            px: { xs: 2, sm: 3 },
-            py: 1.75,
+            px: { xs: 1.5, sm: 2 },
+            py: 1,
             borderTop: "1px solid #eee6de",
             bgcolor: "#fcfbf9",
             justifyContent: "space-between",
@@ -6069,15 +6307,8 @@ const RestaurantOperations = ({
                           </Typography>
                           <IconButton
                             aria-label={`Tambah ${line.item.name}`}
-                            onClick={() =>
-                              setOrderAdditionCart((current) =>
-                                current.map((entry) =>
-                                  entry.key === line.key
-                                    ? { ...entry, quantity: entry.quantity + 1 }
-                                    : entry,
-                                ),
-                              )
-                            }
+                            disabled={line.quantity >= (cartStockCapacities[line.key] ?? 999999)}
+                            onClick={() => void increaseCartLineQuantity(line, true)}
                             sx={{
                               width: 40,
                               height: 40,
@@ -6167,11 +6398,11 @@ const RestaurantOperations = ({
                 boxShadow: "0 2px 8px rgba(50,35,22,.08)",
               }}
             />
-            {productDialog?.image_url && (
+            {(variants.find((variant) => variant.id === selectedVariantId)?.image_url || productDialog?.image_url) && (
               <Box
                 component="img"
-                src={productDialog.image_url}
-                alt={productDialog.name}
+                src={variants.find((variant) => variant.id === selectedVariantId)?.image_url || productDialog?.image_url || undefined}
+                alt={productDialog?.name ?? ""}
                 sx={{
                   position: "absolute",
                   top: -10,
@@ -6249,9 +6480,8 @@ const RestaurantOperations = ({
                 </Typography>
                 <IconButton
                   aria-label="Tambah jumlah"
-                  onClick={() =>
-                    setSelectedQuantity((quantity) => quantity + 1)
-                  }
+                  disabled={selectedStockCapacity !== null && selectedQuantity >= selectedStockCapacity}
+                  onClick={() => void increaseSelectedQuantity()}
                   sx={{
                     width: 48,
                     height: 48,
@@ -6263,6 +6493,7 @@ const RestaurantOperations = ({
                 </IconButton>
               </Stack>
             </Stack>
+            {selectedStockCapacity !== null && selectedStockCapacity < 999999 && <Typography variant="caption" color="text.secondary">Stok tersedia untuk pilihan ini: {selectedStockCapacity} porsi</Typography>}
             {productDialog?.description && (
               <Box sx={{ pt: 1.5, borderTop: "1px solid #eee9e4" }}>
                 <Typography
@@ -6283,18 +6514,21 @@ const RestaurantOperations = ({
             {variants.length > 0 && (
               <Box>
                 <Typography sx={{ mb: 0.4, fontWeight: 800 }}>
-                  Pilih varian (opsional)
+                  Pilih varian
                 </Typography>
                 <Stack spacing={0.75}>
+                  <Button fullWidth variant="outlined" onClick={() => selectProductVariant("")} sx={{ minHeight: 50, px: 1.5, borderRadius: 2.25, justifyContent: "space-between", textAlign: "left", borderColor: selectedVariantId === "" ? "#b45309" : "#e8e1d9", bgcolor: selectedVariantId === "" ? "#fff7ed" : "#fff", color: "#302922" }}><Stack direction="row" spacing={1} sx={{ alignItems: "center" }}><Box sx={{ width: 18, height: 18, borderRadius: "50%", border: selectedVariantId === "" ? "5px solid #b45309" : "2px solid #c8beb3", bgcolor: "#fff" }}/><Typography sx={{ fontWeight: 750 }}>Reguler</Typography></Stack><Typography sx={{ fontWeight: 800, color: "#a64b0b" }}>{rupiah(Number(productDialog?.base_price ?? 0))}</Typography></Button>
                   {variants.map((variant) => {
                     const selected = selectedVariantId === variant.id;
+                    const outOfStock = optionStockAvailability[`variant:${variant.id}`] === false;
                     return (
                       <Button
                         key={variant.id}
                         fullWidth
+                        disabled={outOfStock}
                         variant={selected ? "contained" : "outlined"}
                         onClick={() =>
-                          setSelectedVariantId(selected ? "" : variant.id)
+                          selectProductVariant(selected ? "" : variant.id)
                         }
                         sx={{
                           minHeight: 50,
@@ -6334,6 +6568,7 @@ const RestaurantOperations = ({
                             sx={{ fontWeight: selected ? 800 : 650 }}
                           >
                             {variant.name}
+                            {outOfStock ? " · Stok habis" : ""}
                             {variant.is_default ? " · Favorit" : ""}
                           </Typography>
                         </Stack>
@@ -6353,7 +6588,7 @@ const RestaurantOperations = ({
                 </Stack>
               </Box>
             )}
-            {addonGroups.map((group) => {
+              {addonGroups.map((group) => {
               const selectedIds = selectedAddonIds[group.id] ?? [];
               return (
                 <Box key={group.id}>
@@ -6370,97 +6605,60 @@ const RestaurantOperations = ({
                         {group.name}
                       </Typography>
                     </Box>
-                    <Chip
-                      size="small"
-                      variant="outlined"
-                      label={`${selectedIds.length} dipilih`}
-                      sx={{ fontWeight: 700 }}
-                    />
                   </Stack>
-                  <Stack spacing={0.65}>
+                  <Stack spacing={0.75}>
                     {group.options.map((option) => {
                       const checked = selectedIds.includes(option.id);
-                      const limitReached =
-                        !checked && selectedIds.length >= group.max_selections;
+                      const outOfStock = optionStockAvailability[`addon:${option.id}`] === false;
                       return (
-                        <Card
-                          component="label"
+                        <Button
+                          fullWidth
+                          disabled={outOfStock}
+                          onClick={() => toggleAddonChoice(group, option.id)}
                           key={option.id}
                           variant="outlined"
                           sx={{
+                            px: 1.5,
+                            minHeight: 50,
+                            justifyContent: "space-between",
+                            textAlign: "left",
                             borderRadius: 2.25,
-                            borderColor: checked ? "transparent" : "#e9e3dc",
-                            bgcolor: checked ? "#fff8f0" : "#fff",
-                            boxShadow: checked
-                              ? "0 0 0 1px rgba(180,83,9,.08)"
-                              : "none",
-                            cursor: limitReached ? "not-allowed" : "pointer",
+                            borderColor: checked ? "#b45309" : "#e8e1d9",
+                            bgcolor: checked ? "#fff7ed" : "#fff",
+                            color: "#302922",
+                            textTransform: "none",
+                            boxShadow: "none",
+                            "&:hover": { bgcolor: checked ? "#fff1df" : "#faf8f5", boxShadow: "none" },
+                            cursor: outOfStock ? "not-allowed" : "pointer",
                           }}
                         >
-                          <CardContent
-                            sx={{ p: 0.6, "&:last-child": { pb: 0.6 } }}
-                          >
                             <Stack
                               direction="row"
                               sx={{
                                 alignItems: "center",
                                 justifyContent: "space-between",
-                                minHeight: 44,
-                                gap: 1,
+                                width: "100%",
                               }}
                             >
                               <Stack
-                                direction="row"
-                                spacing={0.3}
+                              direction="row"
+                              spacing={1}
                                 sx={{ alignItems: "center", minWidth: 0 }}
                               >
-                                <Checkbox
-                                  checked={checked}
-                                  disabled={limitReached}
-                                  onChange={() =>
-                                    setSelectedAddonIds((current) => {
-                                      const currentIds =
-                                        current[group.id] ?? [];
-                                      if (currentIds.includes(option.id))
-                                        return {
-                                          ...current,
-                                          [group.id]: currentIds.filter(
-                                            (id) => id !== option.id,
-                                          ),
-                                        };
-                                      if (
-                                        currentIds.length >=
-                                        group.max_selections
-                                      )
-                                        return current;
-                                      return {
-                                        ...current,
-                                        [group.id]: [...currentIds, option.id],
-                                      };
-                                    })
-                                  }
-                                  sx={{
-                                    p: 0.75,
-                                    color: "#a8a098",
-                                    "&.Mui-checked": { color: "#b45309" },
-                                  }}
-                                />
+                                <Box sx={{ width: 18, height: 18, flexShrink: 0, borderRadius: "50%", border: checked ? "5px solid #b45309" : "2px solid #c8beb3", bgcolor: "#fff" }} />
                                 <Typography
                                   variant="body2"
-                                  sx={{ fontWeight: checked ? 750 : 600 }}
+                                  sx={{ fontWeight: checked ? 800 : 650, color: outOfStock ? "text.disabled" : "text.primary" }}
                                 >
-                                  {option.name}
+                                  {option.name}{outOfStock ? " · Stok habis" : ""}
                                 </Typography>
                               </Stack>
                               <Typography
                                 variant="body2"
                                 sx={{
-                                  pr: 1,
                                   flexShrink: 0,
-                                  fontWeight: 750,
-                                  color: Number(option.price_delta)
-                                    ? "#6b5d50"
-                                    : "#76836e",
+                                  fontWeight: 800,
+                                  color: "#a64b0b",
                                 }}
                               >
                                 {Number(option.price_delta)
@@ -6468,18 +6666,34 @@ const RestaurantOperations = ({
                                   : "Gratis"}
                               </Typography>
                             </Stack>
-                          </CardContent>
-                        </Card>
+                        </Button>
                       );
                     })}
                   </Stack>
                 </Box>
               );
             })}
+            {visibleRecipeIngredients.length > 0 && (
+              <Box>
+                <Typography sx={{ mb: 0.4, fontWeight: 800 }}>Bahan menu</Typography>
+                <Typography variant="caption" color="text.secondary">Semua bahan terpilih. Hilangkan centang jika pelanggan meminta tanpa bahan tersebut.</Typography>
+                <Stack spacing={0.65} sx={{ mt: 0.8 }}>
+                  {visibleRecipeIngredients.map((ingredient) => {
+                    const included = !excludedIngredientIds.includes(ingredient.inventory_item_id);
+                    return <Card component="label" key={ingredient.inventory_item_id} variant="outlined" sx={{ borderRadius: 2.25, borderColor: included ? "#e9e3dc" : "#f3c7b8", bgcolor: included ? "#fff" : "#fff7f4", cursor: "pointer" }}>
+                      <Stack direction="row" sx={{ alignItems: "center", minHeight: 44, px: 0.75 }}>
+                        <Checkbox checked={included} onChange={() => setExcludedIngredientIds((current) => included ? [...current, ingredient.inventory_item_id] : current.filter((id) => id !== ingredient.inventory_item_id))} sx={{ color: "#a8a098", "&.Mui-checked": { color: "#b45309" } }} />
+                        <Typography variant="body2" sx={{ fontWeight: 650 }}>{ingredient.name}</Typography>
+                      </Stack>
+                    </Card>;
+                  })}
+                </Stack>
+              </Box>
+            )}
             <TextField
               fullWidth
               label="Catatan untuk dapur (opsional)"
-              placeholder="Contoh: nasi goreng tanpa timun"
+              placeholder="Contoh: tanpa pedas, sambal dipisah"
               value={selectedItemNote}
               onChange={(event) => setSelectedItemNote(event.target.value)}
               multiline

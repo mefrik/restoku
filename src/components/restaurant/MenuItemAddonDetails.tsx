@@ -21,6 +21,7 @@ interface MenuItemAddonDetailsProps {
   product: {
     id: string;
     name: string;
+    category_id?: string | null;
   } | null;
 }
 
@@ -83,31 +84,25 @@ const MenuItemAddonDetails = ({
         return;
       }
 
-      const [groupsResult, optionsResult] = await Promise.all([
-        supabase
-          .from("menu_addon_groups")
-          .select(
-            "id, name, description, min_selections, max_selections, is_active",
-          )
-          .eq("restaurant_id", restaurantId)
-          .in("id", groupIds)
-          .order("sort_order", { ascending: true }),
-
-        supabase
-          .from("menu_addons")
-          .select(
-            "id, addon_group_id, name, description, price_delta, is_active",
-          )
-          .eq("restaurant_id", restaurantId)
-          .in("addon_group_id", groupIds)
-          .order("sort_order", { ascending: true }),
-      ]);
+      let groupsQuery = supabase.from("menu_addon_groups").select("id, name, description, min_selections, max_selections, is_active, category_id").eq("restaurant_id", restaurantId).in("id", groupIds);
+      groupsQuery = product.category_id ? groupsQuery.or(`category_id.is.null,category_id.eq.${product.category_id}`) : groupsQuery.is("category_id", null);
+      const groupsResult = await groupsQuery.order("sort_order", { ascending: true });
 
       if (groupsResult.error) {
         setErrorMessage(groupsResult.error.message);
         setLoading(false);
         return;
       }
+
+      const availableGroupIds = (groupsResult.data ?? []).map((group) => group.id);
+      const optionsResult = availableGroupIds.length
+        ? await supabase
+            .from("menu_addons")
+            .select("id, addon_group_id, name, description, price_delta, is_active")
+            .eq("restaurant_id", restaurantId)
+            .in("addon_group_id", availableGroupIds)
+            .order("sort_order", { ascending: true })
+        : { data: [], error: null };
 
       if (optionsResult.error) {
         setErrorMessage(optionsResult.error.message);

@@ -4,6 +4,8 @@ import {
   Avatar,
   Box,
   Button,
+  Card,
+  CardContent,
   Chip,
   CircularProgress,
   Dialog,
@@ -24,9 +26,10 @@ import {
   TextField,
   Typography,
 } from "@mui/material";
-import { Add, CategoryRounded, DeleteOutlined, EditOutlined } from "@mui/icons-material";
+import { Add, CategoryRounded, CheckCircleRounded, DeleteOutlined, EditOutlined } from "@mui/icons-material";
 
 import { supabase } from "../../lib/supabase";
+import { useListPagination } from "../common/useListPagination";
 
 interface MenuCategory {
   id: string;
@@ -42,6 +45,7 @@ interface MenuCategoriesProps {
 
 const MenuCategories = ({ restaurantId }: MenuCategoriesProps) => {
   const [categories, setCategories] = useState<MenuCategory[]>([]);
+  const { pageItems: pagedCategories, controls: pagination } = useListPagination(categories);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
@@ -190,20 +194,24 @@ const MenuCategories = ({ restaurantId }: MenuCategoriesProps) => {
         <Box sx={{ flex: 1 }}><Typography variant="h5" sx={{ fontWeight: 850, color: "#29231e" }}>Kategori Menu</Typography><Typography variant="body2" color="text.secondary">Kelompokkan produk agar mudah ditemukan di Kasir.</Typography></Box>
         <Button variant="contained" startIcon={<Add />} onClick={openCreateDialog} sx={{ minHeight: 42, borderRadius: 2.25, px: 2, fontWeight: 800, whiteSpace: "nowrap" }}>Tambah Kategori</Button>
       </Paper>
+      <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "repeat(2,minmax(0,1fr))" }, gap: 1.25, mb: 2 }}>
+        {[{ label: "Total kategori", value: categories.length, icon: <CategoryRounded />, color: "#a64b0b", bg: "#fbf0e4" }, { label: "Kategori aktif", value: categories.filter((category) => category.is_active).length, icon: <CheckCircleRounded />, color: "#347653", bg: "#eaf5ef" }].map((stat) => <Card key={stat.label} elevation={0} sx={{ border: "1px solid #eee7df", borderRadius: 2.75 }}><CardContent sx={{ display: "flex", alignItems: "center", gap: 1.5, p: 1.75, "&:last-child": { pb: 1.75 } }}><Avatar variant="rounded" sx={{ width: 44, height: 44, borderRadius: 2, bgcolor: stat.bg, color: stat.color }}>{stat.icon}</Avatar><Box><Typography variant="h5" sx={{ fontWeight: 900, lineHeight: 1.1 }}>{stat.value}</Typography><Typography variant="body2" color="text.secondary">{stat.label}</Typography></Box></CardContent></Card>)}
+      </Box>
       {notification?.severity === "error" && <Alert severity="error" sx={{ mb: 2 }}>{notification.message}</Alert>}
-      {loading ? <Box sx={{ py: 9, display: "grid", placeItems: "center" }}><CircularProgress /></Box> : categories.length === 0 ? <Paper elevation={0} sx={{ p: 6, textAlign: "center", border: "1px dashed #decfbe", borderRadius: 3 }}><Avatar sx={{ width: 60, height: 60, mx: "auto", mb: 1.5, bgcolor: "#fbf0e4", color: "#a64b0b" }}><CategoryRounded /></Avatar><Typography variant="h6" sx={{ fontWeight: 800 }}>Belum ada kategori menu</Typography><Typography color="text.secondary" sx={{ mt: .5, mb: 2 }}>Buat kategori untuk merapikan katalog produk.</Typography><Button variant="contained" startIcon={<Add />} onClick={openCreateDialog}>Tambah Kategori</Button></Paper> : <TableContainer component={Paper} elevation={0} sx={{ border: "1px solid #eee7df", borderRadius: 3, overflow: "auto" }}><Table sx={{ minWidth: 680 }}><TableHead sx={{ bgcolor: "#fbf4eb" }}><TableRow><TableCell sx={{ fontWeight: 800 }}>Nama kategori</TableCell><TableCell sx={{ fontWeight: 800 }}>Deskripsi</TableCell><TableCell sx={{ fontWeight: 800 }}>Status</TableCell><TableCell align="right" sx={{ fontWeight: 800 }}>Aksi</TableCell></TableRow></TableHead><TableBody>{categories.map((category) => <TableRow key={category.id} hover><TableCell><Stack direction="row" spacing={1.25} sx={{ alignItems: "center" }}><Avatar sx={{ width: 38, height: 38, bgcolor: "#fbf0e4", color: "#a64b0b" }}><CategoryRounded fontSize="small" /></Avatar><Typography sx={{ fontWeight: 800 }}>{category.name}</Typography></Stack></TableCell><TableCell sx={{ color: "text.secondary" }}>{category.description || "-"}</TableCell><TableCell><Stack direction="row" spacing={.75} sx={{ alignItems: "center" }}><Chip size="small" label={category.is_active ? "Aktif" : "Nonaktif"} color={category.is_active ? "success" : "default"} sx={{ height: 22, fontWeight: 750 }} /><Switch size="small" checked={category.is_active} onChange={() => void handleToggleStatus(category)} /></Stack></TableCell><TableCell align="right"><IconButton size="medium" color="primary" onClick={() => openEditDialog(category)} aria-label="Edit kategori" sx={{ width: 42, height: 42 }}><EditOutlined /></IconButton><IconButton size="medium" color="error" onClick={() => setDeleteTarget(category)} aria-label="Hapus kategori" sx={{ width: 42, height: 42 }}><DeleteOutlined /></IconButton></TableCell></TableRow>)}</TableBody></Table></TableContainer>}
+      {loading ? <Box sx={{ py: 9, display: "grid", placeItems: "center" }}><CircularProgress /></Box> : categories.length === 0 ? <Paper elevation={0} sx={{ p: 6, textAlign: "center", border: "1px dashed #decfbe", borderRadius: 3 }}><Avatar sx={{ width: 60, height: 60, mx: "auto", mb: 1.5, bgcolor: "#fbf0e4", color: "#a64b0b" }}><CategoryRounded /></Avatar><Typography variant="h6" sx={{ fontWeight: 800 }}>Belum ada kategori menu</Typography><Typography color="text.secondary" sx={{ mt: .5, mb: 2 }}>Buat kategori untuk merapikan katalog produk.</Typography><Button variant="contained" startIcon={<Add />} onClick={openCreateDialog}>Tambah Kategori</Button></Paper> : <TableContainer component={Paper} elevation={0} sx={{ border: "1px solid #eee7df", borderRadius: 2.75, overflow: "auto" }}><Table sx={{ minWidth: 680 }}><TableHead sx={{ bgcolor: "#faf8f5" }}><TableRow><TableCell sx={{ fontWeight: 850 }}>Kategori</TableCell><TableCell sx={{ fontWeight: 850 }}>Deskripsi</TableCell><TableCell sx={{ fontWeight: 850 }}>Status</TableCell><TableCell align="right" sx={{ fontWeight: 850 }}>Tindakan</TableCell></TableRow></TableHead><TableBody>{pagedCategories.map((category) => <TableRow key={category.id} hover sx={{ "&:last-child td": { borderBottom: 0 } }}><TableCell><Stack direction="row" spacing={1.25} sx={{ alignItems: "center" }}><Avatar variant="rounded" sx={{ width: 40, height: 40, borderRadius: 2, bgcolor: "#fbf0e4", color: "#a64b0b" }}><CategoryRounded fontSize="small" /></Avatar><Typography sx={{ fontWeight: 800 }}>{category.name}</Typography></Stack></TableCell><TableCell sx={{ color: "text.secondary" }}>{category.description || "—"}</TableCell><TableCell><Stack direction="row" spacing={.75} sx={{ alignItems: "center" }}><Chip size="small" label={category.is_active ? "Aktif" : "Nonaktif"} color={category.is_active ? "success" : "default"} sx={{ height: 22, fontWeight: 750 }} /><Switch size="small" checked={category.is_active} onChange={() => void handleToggleStatus(category)} /></Stack></TableCell><TableCell align="right"><IconButton size="medium" color="primary" onClick={() => openEditDialog(category)} aria-label="Edit kategori" sx={{ width: 42, height: 42 }}><EditOutlined /></IconButton><IconButton size="medium" color="error" onClick={() => setDeleteTarget(category)} aria-label="Hapus kategori" sx={{ width: 42, height: 42 }}><DeleteOutlined /></IconButton></TableCell></TableRow>)}</TableBody></Table></TableContainer>}{pagination}
       <Dialog
         open={dialogOpen}
         onClose={() => !saving && setDialogOpen(false)}
         fullWidth
         maxWidth="sm"
+        slotProps={{ paper: { sx: { borderRadius: 3.5, overflow: "hidden" } } }}
       >
-        <DialogTitle>
-          {editingCategory ? "Edit Kategori" : "Tambah Kategori"}
+        <DialogTitle component="div" sx={{ p: 2.5, background: "linear-gradient(120deg,#fffaf3 0%,#f4e4d2 100%)", borderBottom: "1px solid #eee7df" }}>
+          <Stack direction="row" spacing={1.25} sx={{ alignItems: "center" }}><Avatar variant="rounded" sx={{ bgcolor: "#f8e8d7", color: "#a64b0b", borderRadius: 2 }}><CategoryRounded /></Avatar><Box><Typography component="div" variant="h6" sx={{ fontWeight: 900 }}>{editingCategory ? "Edit Kategori" : "Tambah Kategori"}</Typography><Typography variant="body2" color="text.secondary">Kelompokkan produk agar mudah ditemukan di kasir.</Typography></Box></Stack>
         </DialogTitle>
 
         <DialogContent>
-          <Stack spacing={2} sx={{ pt: 1 }}>
+          <Stack spacing={2} sx={{ pt: 2.25 }}>
             <TextField
               label="Nama Kategori"
               value={categoryName}

@@ -5,8 +5,6 @@ import {
   Box,
   Button,
   Checkbox,
-  Card,
-  CardContent,
   Chip,
   CircularProgress,
   Paper,
@@ -33,9 +31,13 @@ interface MenuItemPreviewProps {
     base_price: number;
     image_url?: string | null;
     category_name?: string;
+    category_id?: string | null;
   } | null;
   embedded?: boolean;
   refreshKey?: number;
+  draftMode?: boolean;
+  draftVariants?: Variant[];
+  draftAddonGroupIds?: string[];
 }
 
 interface Variant {
@@ -43,7 +45,10 @@ interface Variant {
   name: string;
   price: number;
   is_default: boolean;
+  image_url: string | null;
+  is_active?: boolean;
 }
+interface RecipeIngredient { inventory_item_id: string; name: string; menu_variant_id: string | null; quantity_change: number }
 
 interface AddonGroup {
   id: string;
@@ -75,10 +80,16 @@ export default function MenuItemPreview({
   product,
   embedded = false,
   refreshKey = 0,
+  draftMode = false,
+  draftVariants = [],
+  draftAddonGroupIds = [],
 }: MenuItemPreviewProps) {
   const [variants, setVariants] = useState<Variant[]>([]);
   const [groups, setGroups] = useState<AddonGroup[]>([]);
   const [addons, setAddons] = useState<Addon[]>([]);
+  const [ingredients, setIngredients] = useState<RecipeIngredient[]>([]);
+  const [optionStockAvailability, setOptionStockAvailability] = useState<Record<string, boolean>>({});
+  const [excludedIngredientIds, setExcludedIngredientIds] = useState<string[]>([]);
   const [selectedVariant, setSelectedVariant] = useState("");
   const [selectedAddons, setSelectedAddons] = useState<
     Record<string, string[]>
@@ -103,62 +114,59 @@ export default function MenuItemPreview({
       setItemNote("");
 
       try {
-        const [variantResult, relationResult] = await Promise.all([
-          supabase
-            .from("menu_variants")
-            .select("id, name, price, is_default")
-            .eq("restaurant_id", restaurantId)
-            .eq("menu_item_id", product.id)
-            .eq("is_active", true)
-            .order("sort_order"),
-
-          supabase
-            .from("menu_item_addon_groups")
-            .select("addon_group_id, sort_order")
-            .eq("restaurant_id", restaurantId)
-            .eq("menu_item_id", product.id)
-            .order("sort_order"),
-        ]);
-
-        if (variantResult.error) throw variantResult.error;
-        if (relationResult.error) throw relationResult.error;
-
-        const loadedVariants = (variantResult.data ?? []) as Variant[];
+        let loadedVariants: Variant[];
+        let groupIds: string[];
+        if (draftMode) {
+          loadedVariants = draftVariants.filter((variant) => variant.is_active !== false);
+          groupIds = draftAddonGroupIds;
+          setOptionStockAvailability({});
+          setIngredients([]);
+        } else {
+          const [variantResult, relationResult, ingredientResult, stockOptionResult] = await Promise.all([
+            supabase
+              .from("menu_variants")
+              .select("id, name, price, is_default, image_url")
+              .eq("restaurant_id", restaurantId)
+              .eq("menu_item_id", product.id)
+              .eq("is_active", true)
+              .order("sort_order"),
+            supabase
+              .from("menu_item_addon_groups")
+              .select("addon_group_id, sort_order")
+              .eq("restaurant_id", restaurantId)
+              .eq("menu_item_id", product.id)
+              .order("sort_order"),
+            supabase.rpc("get_order_menu_ingredients", { p_restaurant_id: restaurantId, p_menu_item_id: product.id }),
+            supabase.rpc("get_order_menu_stock_options", { p_restaurant_id: restaurantId, p_menu_item_id: product.id }),
+          ]);
+          if (variantResult.error) throw variantResult.error;
+          if (relationResult.error) throw relationResult.error;
+          if (ingredientResult.error) throw ingredientResult.error;
+          loadedVariants = (variantResult.data ?? []) as Variant[];
+          groupIds = (relationResult.data ?? []).map((relation) => relation.addon_group_id);
+          setOptionStockAvailability(Object.fromEntries((stockOptionResult.data ?? []).map((row: { option_type: string; option_id: string; is_available: boolean }) => [`${row.option_type}:${row.option_id}`, row.is_available])));
+          setIngredients((ingredientResult.data ?? []) as RecipeIngredient[]);
+        }
+        setExcludedIngredientIds([]);
         setVariants(loadedVariants);
 
-        const defaultVariant =
-          loadedVariants.find((variant) => variant.is_default) ??
-          loadedVariants[0];
-
-        if (defaultVariant) {
-          setSelectedVariant(defaultVariant.id);
-        }
-
-        const groupIds = (relationResult.data ?? []).map(
-          (relation) => relation.addon_group_id,
-        );
+        setSelectedVariant("");
 
         if (groupIds.length === 0) return;
 
-        const [groupResult, addonResult] = await Promise.all([
-          supabase
-            .from("menu_addon_groups")
-            .select("id, name, description, min_selections, max_selections")
-            .eq("restaurant_id", restaurantId)
-            .eq("is_active", true)
-            .in("id", groupIds)
-            .order("sort_order"),
-
-          supabase
+        let groupsQuery = supabase.from("menu_addon_groups").select("id, name, description, min_selections, max_selections, category_id").eq("restaurant_id", restaurantId).eq("is_active", true).in("id", groupIds);
+        groupsQuery = product.category_id ? groupsQuery.or(`category_id.is.null,category_id.eq.${product.category_id}`) : groupsQuery.is("category_id", null);
+        const groupResult = await groupsQuery.order("sort_order");
+        if (groupResult.error) throw groupResult.error;
+        const visibleGroupIds = (groupResult.data ?? []).map((group) => group.id);
+        if (!visibleGroupIds.length) return;
+        const addonResult = await supabase
             .from("menu_addons")
             .select("id, addon_group_id, name, description, price_delta")
             .eq("restaurant_id", restaurantId)
             .eq("is_active", true)
-            .in("addon_group_id", groupIds)
-            .order("sort_order"),
-        ]);
-
-        if (groupResult.error) throw groupResult.error;
+            .in("addon_group_id", visibleGroupIds)
+            .order("sort_order");
         if (addonResult.error) throw addonResult.error;
 
         setGroups((groupResult.data ?? []) as AddonGroup[]);
@@ -172,11 +180,20 @@ export default function MenuItemPreview({
     };
 
     fetchPreviewData();
-  }, [open, product?.id, restaurantId, refreshKey]);
+  }, [open, product?.id, product?.category_id, restaurantId, refreshKey, draftMode, draftMode ? draftVariants : null, draftMode ? draftAddonGroupIds : null]);
 
   const selectedVariantData = variants.find(
     (variant) => variant.id === selectedVariant,
   );
+  const visibleIngredients = useMemo(() => {
+    const amounts = new Map<string, { name: string; quantity: number }>();
+    ingredients.filter((row) => row.menu_variant_id === null).forEach((row) => amounts.set(row.inventory_item_id, { name: row.name, quantity: Number(row.quantity_change) }));
+    ingredients.filter((row) => row.menu_variant_id === selectedVariant).forEach((row) => {
+      const previous = amounts.get(row.inventory_item_id);
+      amounts.set(row.inventory_item_id, { name: row.name, quantity: (previous?.quantity ?? 0) + Number(row.quantity_change) });
+    });
+    return [...amounts.entries()].filter(([, row]) => row.quantity > 0).map(([inventory_item_id, row]) => ({ inventory_item_id, name: row.name }));
+  }, [ingredients, selectedVariant]);
 
   const selectedAddonItems = useMemo(
     () =>
@@ -203,7 +220,11 @@ export default function MenuItemPreview({
         group.max_selections !== null &&
         currentIds.length >= group.max_selections
       ) {
-        return current;
+        if (group.max_selections <= 0) return current;
+        return {
+          ...current,
+          [group.id]: [...currentIds.slice(0, group.max_selections - 1), addonId],
+        };
       }
 
       return {
@@ -222,7 +243,7 @@ export default function MenuItemPreview({
       {product && <>
         <Box sx={{ position: "relative", height: { xs: 220, sm: 270 }, display: "grid", placeItems: "center", overflow: "visible", borderBottomLeftRadius: { xs: "42px", sm: "64px" }, borderBottomRightRadius: { xs: "42px", sm: "64px" }, bgcolor: "#f8f2eb", background: "radial-gradient(circle at 50% 45%,#fff 0%,#f7efe6 72%)" }}>
           <Chip size="small" label={product.category_name || "Menu"} sx={{ position: "absolute", top: 16, left: "50%", transform: "translateX(-50%)", zIndex: 2, bgcolor: "rgba(255,255,255,.82)", color: "#51463d", fontWeight: 750, boxShadow: "0 2px 8px rgba(50,35,22,.08)" }} />
-          {product.image_url && <Box component="img" src={product.image_url} alt={product.name} sx={{ position: "absolute", top: -10, left: 0, width: "100%", height: "calc(100% + 20px)", objectFit: "contain", objectPosition: "center top" }} />}
+          {(selectedVariantData?.image_url || product.image_url) && <Box component="img" src={selectedVariantData?.image_url || product.image_url || undefined} alt={selectedVariantData?.name || product.name} sx={{ position: "absolute", top: -10, left: 0, width: "100%", height: "calc(100% + 20px)", objectFit: "contain", objectPosition: "center top" }} />}
         </Box>
         <DialogContent sx={{ p: { xs: 2, sm: 3 }, borderTop: 0, overflowY: "auto", flex: 1, minHeight: 0 }}>
           {loading ? <Box sx={{ py: 4, display: "grid", placeItems: "center" }}><CircularProgress /></Box> : error ? <Alert severity="error">{error}</Alert> : <Stack spacing={2.1}>
@@ -231,12 +252,13 @@ export default function MenuItemPreview({
               <Stack direction="row" spacing={.5} sx={{ alignItems: "center", flexShrink: 0 }}><IconButton aria-label="Kurangi jumlah preview" onClick={() => setQuantity((value) => Math.max(1, value - 1))} sx={{ width: 44, height: 44, border: "1px solid #e8e3dd" }}><RemoveRoundedIcon /></IconButton><Typography sx={{ minWidth: 28, textAlign: "center", fontWeight: 800 }}>{String(quantity).padStart(2, "0")}</Typography><IconButton aria-label="Tambah jumlah preview" onClick={() => setQuantity((value) => value + 1)} sx={{ width: 44, height: 44, border: "1px solid #e8e3dd" }}><AddRoundedIcon /></IconButton></Stack>
             </Stack>
             {product.description && <Box sx={{ pt: 1.5, borderTop: "1px solid #eee9e4" }}><Typography variant="subtitle1" sx={{ fontWeight: 800, mb: .6 }}>Deskripsi</Typography><Typography variant="body2" color="text.secondary" sx={{ lineHeight: 1.65 }}>{product.description}</Typography></Box>}
-            {variants.length > 0 && <Box><Typography sx={{ mb: .75, fontWeight: 800 }}>Pilih varian</Typography><Stack spacing={.75}>{variants.map((variant) => { const selected = selectedVariant === variant.id; return <Button key={variant.id} fullWidth variant="outlined" onClick={() => setSelectedVariant(variant.id)} sx={{ minHeight: 50, px: 1.5, borderRadius: 2.25, justifyContent: "space-between", textAlign: "left", borderColor: selected ? "#b45309" : "#e8e1d9", bgcolor: selected ? "#fff7ed" : "#fff", color: "#302922", boxShadow: "none", "&:hover": { bgcolor: selected ? "#fff1df" : "#faf8f5", boxShadow: "none" } }}><Stack direction="row" spacing={1} sx={{ alignItems: "center", minWidth: 0 }}><Box sx={{ width: 18, height: 18, flexShrink: 0, borderRadius: "50%", border: selected ? "5px solid #b45309" : "2px solid #c8beb3", bgcolor: "#fff" }} /><Typography variant="body2" sx={{ fontWeight: 750 }}>{variant.name}{variant.is_default ? " · Favorit" : ""}</Typography></Stack><Typography variant="body2" sx={{ fontWeight: 800, color: "#a64b0b" }}>{formatRupiah(variant.price)}</Typography></Button>; })}</Stack></Box>}
-            {groups.map((group) => { const groupAddons = addons.filter((addon) => addon.addon_group_id === group.id); if (!groupAddons.length) return null; const selectedCount = selectedAddons[group.id]?.length ?? 0; return <Box key={group.id}><Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between", mb: .8 }}><Box><Typography sx={{ fontWeight: 800 }}>{group.name}</Typography><Typography variant="caption" color="text.secondary">Pilih {group.min_selections}{group.max_selections !== null ? `–${group.max_selections}` : " atau lebih"} opsi</Typography></Box><Chip size="small" variant="outlined" label={`${selectedCount} dipilih`} /></Stack><Stack spacing={.65}>{groupAddons.map((addon) => { const checked = (selectedAddons[group.id] ?? []).includes(addon.id); const maxReached = group.max_selections !== null && selectedCount >= group.max_selections; return <Card component="label" key={addon.id} variant="outlined" sx={{ borderRadius: 2.25, borderColor: checked ? "transparent" : "#e9e3dc", bgcolor: checked ? "#fff8f0" : "#fff", cursor: maxReached && !checked ? "not-allowed" : "pointer" }}><CardContent sx={{ p: .6, "&:last-child": { pb: .6 } }}><Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between", minHeight: 44, gap: 1 }}><Stack direction="row" spacing={.3} sx={{ alignItems: "center", minWidth: 0 }}><Checkbox checked={checked} disabled={!checked && maxReached} onChange={() => toggleAddon(group, addon.id)} sx={{ p: .75, color: "#a8a098", "&.Mui-checked": { color: "#b45309" } }} /><Typography variant="body2" sx={{ fontWeight: checked ? 750 : 600 }}>{addon.name}</Typography></Stack><Typography variant="body2" sx={{ pr: 1, flexShrink: 0, fontWeight: 750, color: Number(addon.price_delta) ? "#6b5d50" : "#76836e" }}>{Number(addon.price_delta) ? `+${formatRupiah(Number(addon.price_delta))}` : "Gratis"}</Typography></Stack></CardContent></Card>; })}</Stack>{selectedCount < group.min_selections && <Alert severity="warning" sx={{ mt: .8 }}>Pilih minimal {group.min_selections} opsi.</Alert>}</Box>; })}
+            {variants.length > 0 && <Box><Typography sx={{ mb: .75, fontWeight: 800 }}>Pilih varian</Typography><Stack spacing={.75}><Button fullWidth variant="outlined" onClick={() => setSelectedVariant("")} sx={{ minHeight: 50, px: 1.5, borderRadius: 2.25, justifyContent: "space-between", borderColor: selectedVariant === "" ? "#b45309" : "#e8e1d9", bgcolor: selectedVariant === "" ? "#fff7ed" : "#fff", color: "#302922" }}><Stack direction="row" spacing={1} sx={{ alignItems: "center" }}><Box sx={{ width: 18, height: 18, borderRadius: "50%", border: selectedVariant === "" ? "5px solid #b45309" : "2px solid #c8beb3", bgcolor: "#fff" }}/><Typography variant="body2" sx={{ fontWeight: 750 }}>Reguler</Typography></Stack><Typography variant="body2" sx={{ fontWeight: 800, color: "#a64b0b" }}>{formatRupiah(product.base_price)}</Typography></Button>{variants.map((variant) => { const selected = selectedVariant === variant.id; const outOfStock = optionStockAvailability[`variant:${variant.id}`] === false; return <Button key={variant.id} disabled={outOfStock} fullWidth variant="outlined" onClick={() => setSelectedVariant(variant.id)} sx={{ minHeight: 50, px: 1.5, borderRadius: 2.25, justifyContent: "space-between", textAlign: "left", borderColor: selected ? "#b45309" : "#e8e1d9", bgcolor: selected ? "#fff7ed" : "#fff", color: "#302922", boxShadow: "none", "&:hover": { bgcolor: selected ? "#fff1df" : "#faf8f5", boxShadow: "none" } }}><Stack direction="row" spacing={1} sx={{ alignItems: "center", minWidth: 0 }}><Box sx={{ width: 18, height: 18, flexShrink: 0, borderRadius: "50%", border: selected ? "5px solid #b45309" : "2px solid #c8beb3", bgcolor: "#fff" }} /><Typography variant="body2" sx={{ fontWeight: 750 }}>{variant.name}{variant.is_default ? " · Favorit" : ""}{outOfStock ? " · Stok habis" : ""}</Typography></Stack><Typography variant="body2" sx={{ fontWeight: 800, color: "#a64b0b" }}>{formatRupiah(variant.price)}</Typography></Button>; })}</Stack></Box>}
+            {groups.map((group) => { const groupAddons = addons.filter((addon) => addon.addon_group_id === group.id); if (!groupAddons.length) return null; const selectedCount = selectedAddons[group.id]?.length ?? 0; return <Box key={group.id}><Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between", mb: .8 }}><Box><Typography sx={{ fontWeight: 800 }}>{group.name}</Typography><Typography variant="caption" color="text.secondary">Pilih {group.min_selections}{group.max_selections !== null ? `–${group.max_selections}` : " atau lebih"} opsi</Typography></Box></Stack><Stack spacing={.75}>{groupAddons.map((addon) => { const checked = (selectedAddons[group.id] ?? []).includes(addon.id); const outOfStock = optionStockAvailability[`addon:${addon.id}`] === false; return <Button fullWidth disabled={outOfStock} onClick={() => !outOfStock && toggleAddon(group, addon.id)} key={addon.id} variant="outlined" sx={{ minHeight: 50, px: 1.5, borderRadius: 2.25, justifyContent: "space-between", textAlign: "left", borderColor: checked ? "#b45309" : "#e8e1d9", bgcolor: checked ? "#fff7ed" : "#fff", color: "#302922", boxShadow: "none", "&:hover": { bgcolor: checked ? "#fff1df" : "#faf8f5", boxShadow: "none" } }}><Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between",  }}><Stack direction="row" spacing={1} sx={{ alignItems: "center", minWidth: 0 }}><Box sx={{ width: 18, height: 18, flexShrink: 0, borderRadius: "50%", border: checked ? "5px solid #b45309" : "2px solid #c8beb3", bgcolor: "#fff" }} /><Typography variant="body2" sx={{ fontWeight: 750 }}>{addon.name}{outOfStock ? " · Stok habis" : ""}</Typography></Stack><Typography variant="body2" sx={{ flexShrink: 0, fontWeight: 800, color: "#a64b0b" }}>{Number(addon.price_delta) ? `+${formatRupiah(Number(addon.price_delta))}` : "Gratis"}</Typography></Stack></Button>; })}</Stack>{selectedCount < group.min_selections && <Alert severity="warning" sx={{ mt: .8 }}>Pilih minimal {group.min_selections} opsi.</Alert>}</Box>; })}
+            {visibleIngredients.length > 0 && <Box><Typography sx={{ mb: .5, fontWeight: 800 }}>Bahan menu</Typography><Stack spacing={.5}>{visibleIngredients.map((ingredient) => { const checked = !excludedIngredientIds.includes(ingredient.inventory_item_id); return <Paper key={ingredient.inventory_item_id} variant="outlined" sx={{ borderRadius: 2, bgcolor: checked ? "#fff" : "#fff7f4" }}><Stack direction="row" sx={{ alignItems: "center", minHeight: 42, px: .5 }}><Checkbox checked={checked} onChange={() => setExcludedIngredientIds((current) => checked ? [...current, ingredient.inventory_item_id] : current.filter((id) => id !== ingredient.inventory_item_id))} /><Typography variant="body2">{ingredient.name}</Typography></Stack></Paper>; })}</Stack></Box>}
             <TextField fullWidth label="Catatan untuk dapur (opsional)" placeholder="Contoh: tanpa timun" value={itemNote} onChange={(event) => setItemNote(event.target.value)} multiline minRows={2} />
           </Stack>}
         </DialogContent>
-        <DialogActions sx={{ p: { xs: 1.5, sm: 2 }, justifyContent: "space-between", borderTop: "1px solid #eee6de", bgcolor: "#fff", flexShrink: 0 }}><Box><Typography variant="caption" color="text.secondary">Total item</Typography><Typography sx={{ fontWeight: 900, fontSize: 17, color: "#1f2937" }}>{formatRupiah(totalPrice * quantity)}</Typography></Box><Button variant="contained" onClick={embedded ? undefined : onClose} sx={{ minHeight: 50, px: 3, borderRadius: 2.5, fontWeight: 850 }}>{embedded ? "Tambah ke keranjang" : "Tutup preview"}</Button></DialogActions>
+        <DialogActions sx={{ p: { xs: 1.5, sm: 2 }, justifyContent: "space-between", borderTop: "1px solid #eee6de", bgcolor: "#fff", flexShrink: 0 }}><Box><Typography variant="caption" color="text.secondary">Total item</Typography><Typography sx={{ fontWeight: 900, fontSize: 17, color: "#1f2937" }}>{formatRupiah(totalPrice * quantity)}</Typography></Box><Button variant="contained" disabled={embedded} onClick={embedded ? undefined : onClose} sx={{ minHeight: 50, px: 3, borderRadius: 2.5, fontWeight: 850 }}>{embedded ? "Tambah ke keranjang" : "Tutup preview"}</Button></DialogActions>
       </>}
     </PreviewWrapper>
   );

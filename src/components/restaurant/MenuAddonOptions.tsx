@@ -1,6 +1,7 @@
 import { useEffect, useState, type ElementType } from "react";
 import {
   Alert,
+  Avatar,
   Box,
   Button,
   CircularProgress,
@@ -8,8 +9,12 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  FormControl,
   IconButton,
+  InputLabel,
+  MenuItem,
   Paper,
+  Select,
   Stack,
   Switch,
   Table,
@@ -21,8 +26,10 @@ import {
   TextField,
   Typography,
 } from "@mui/material";
-import { Add, Delete, Edit } from "@mui/icons-material";
+import { Add, Delete, Edit, TuneRounded } from "@mui/icons-material";
 import { supabase } from "../../lib/supabase";
+import CurrencyTextField from "../common/CurrencyTextField";
+import { useListPagination } from "../common/useListPagination";
 
 interface AddonGroup {
   id: string;
@@ -38,7 +45,12 @@ interface AddonOption {
   price_delta: number;
   is_active: boolean;
   sort_order: number;
+  inventory_item_id: string | null;
+  inventory_quantity: number | null;
 }
+
+interface InventoryItem { id: string; name: string; stock_unit_id: string; is_active: boolean; is_stock_tracked: boolean; item_type: string; }
+interface InventoryUnit { id: string; symbol: string; }
 
 interface MenuAddonOptionsProps {
   open: boolean;
@@ -52,6 +64,8 @@ const initialForm = {
   name: "",
   description: "",
   price_delta: 0,
+  inventory_item_id: "",
+  inventory_quantity: "1",
   is_active: true,
 };
 
@@ -63,6 +77,9 @@ export default function MenuAddonOptions({
   inline = false,
 }: MenuAddonOptionsProps) {
   const [options, setOptions] = useState<AddonOption[]>([]);
+  const { pageItems: pagedOptions, controls: pagination } = useListPagination(options);
+  const [inventoryItems, setInventoryItems] = useState<InventoryItem[]>([]);
+  const [inventoryUnits, setInventoryUnits] = useState<InventoryUnit[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [formOpen, setFormOpen] = useState(false);
@@ -80,18 +97,27 @@ export default function MenuAddonOptions({
     setLoading(true);
     setError("");
 
-    const { data, error: fetchError } = await supabase
-      .from("menu_addons")
-      .select("*")
-      .eq("restaurant_id", restaurantId)
-      .eq("addon_group_id", group.id)
-      .order("sort_order", { ascending: true })
-      .order("name", { ascending: true });
+    const [optionsResult, inventoryResult, unitsResult] = await Promise.all([
+      supabase.from("menu_addons").select("*").eq("restaurant_id", restaurantId).eq("addon_group_id", group.id).order("sort_order", { ascending: true }).order("name", { ascending: true }),
+      supabase.from("inventory_items").select("id, name, stock_unit_id, is_active, is_stock_tracked, item_type").eq("restaurant_id", restaurantId).order("name"),
+      supabase.from("inventory_units").select("id, symbol").eq("is_active", true),
+    ]);
 
-    if (fetchError) {
-      setError(fetchError.message);
+    if (optionsResult.error || inventoryResult.error || unitsResult.error) {
+      setError(optionsResult.error?.message ?? inventoryResult.error?.message ?? unitsResult.error?.message ?? "Data add-on gagal dimuat.");
     } else {
-      setOptions(data ?? []);
+      const addonRows = optionsResult.data ?? [];
+      const recipeResult = addonRows.length ? await supabase.from("menu_addon_recipe_components").select("menu_addon_id, inventory_item_id, quantity").eq("restaurant_id", restaurantId).in("menu_addon_id", addonRows.map((option) => option.id)) : { data: [], error: null };
+      if (recipeResult.error) setError(recipeResult.error.message);
+      else {
+        const recipeByAddon = new Map((recipeResult.data ?? []).map((row) => [row.menu_addon_id, row]));
+        setOptions(addonRows.map((option) => {
+          const recipe = recipeByAddon.get(option.id);
+          return { ...option, inventory_item_id: recipe?.inventory_item_id ?? null, inventory_quantity: recipe ? Number(recipe.quantity) : null };
+        }));
+      }
+      setInventoryItems(inventoryResult.data ?? []);
+      setInventoryUnits(unitsResult.data ?? []);
     }
 
     setLoading(false);
@@ -110,6 +136,8 @@ export default function MenuAddonOptions({
         name: option.name,
         description: option.description ?? "",
         price_delta: option.price_delta,
+        inventory_item_id: option.inventory_item_id ?? "",
+        inventory_quantity: String(option.inventory_quantity ?? 1),
         is_active: option.is_active,
       });
     } else {
@@ -143,6 +171,17 @@ export default function MenuAddonOptions({
       setError("Harga tambahan tidak valid.");
       return;
     }
+    if (form.inventory_item_id && (!Number.isFinite(Number(form.inventory_quantity)) || Number(form.inventory_quantity) <= 0)) {
+      setError("Jumlah bahan inventori harus lebih dari 0.");
+      return;
+    }
+    if (form.inventory_item_id) {
+      const selectedItem = inventoryItems.find((item) => item.id === form.inventory_item_id);
+      if (!selectedItem?.is_active || !selectedItem.is_stock_tracked || !["raw_material", "packaging"].includes(selectedItem.item_type)) {
+        setError("Pilih bahan inventori aktif yang stoknya dilacak.");
+        return;
+      }
+    }
 
     setSaving(true);
     setError("");
@@ -154,28 +193,28 @@ export default function MenuAddonOptions({
       is_active: form.is_active,
     };
 
-    const query = editingOption
-      ? supabase
-          .from("menu_addons")
-          .update(payload)
-          .eq("id", editingOption.id)
-          .eq("restaurant_id", restaurantId)
-          .eq("addon_group_id", group.id)
-      : supabase.from("menu_addons").insert({
-          ...payload,
-          restaurant_id: restaurantId,
-          addon_group_id: group.id,
-        });
+    const saved = editingOption
+      ? await supabase.from("menu_addons").update(payload).eq("id", editingOption.id).eq("restaurant_id", restaurantId).eq("addon_group_id", group.id).select("id").single()
+      : await supabase.from("menu_addons").insert({ ...payload, restaurant_id: restaurantId, addon_group_id: group.id }).select("id").single();
 
-    const { error: saveError } = await query;
-
-    if (saveError) {
-      setError(saveError.message);
+    if (saved.error || !saved.data) {
+      setError(saved.error?.message ?? "Add-on gagal disimpan.");
     } else {
-      setFormOpen(false);
-      setEditingOption(null);
-      setForm(initialForm);
-      await fetchOptions();
+      const recipeWrite = form.inventory_item_id
+        ? await supabase.from("menu_addon_recipe_components").upsert({ restaurant_id: restaurantId, menu_addon_id: saved.data.id, inventory_item_id: form.inventory_item_id, quantity: Number(form.inventory_quantity) }, { onConflict: "menu_addon_id,inventory_item_id" })
+        : { error: null };
+      if (recipeWrite.error) {
+        setError(`Add-on tersimpan, tetapi resep inventori gagal disimpan: ${recipeWrite.error.message}`);
+      } else {
+        const removeRecipe = await supabase.from("menu_addon_recipe_components").delete().eq("restaurant_id", restaurantId).eq("menu_addon_id", saved.data.id).neq("inventory_item_id", form.inventory_item_id || "00000000-0000-0000-0000-000000000000");
+        if (removeRecipe.error) setError(`Add-on tersimpan, tetapi resep inventori lama gagal dibersihkan: ${removeRecipe.error.message}`);
+        else {
+          setFormOpen(false);
+          setEditingOption(null);
+          setForm(initialForm);
+          await fetchOptions();
+        }
+      }
     }
 
     setSaving(false);
@@ -225,6 +264,13 @@ export default function MenuAddonOptions({
       currency: "IDR",
       maximumFractionDigits: 0,
     }).format(price);
+  const inventoryById = new Map(inventoryItems.map((item) => [item.id, item]));
+  const unitById = new Map(inventoryUnits.map((unit) => [unit.id, unit]));
+  const selectableInventoryItems = inventoryItems.filter((item) => item.is_active && item.is_stock_tracked && ["raw_material", "packaging"].includes(item.item_type));
+  const inventorySummary = (option: AddonOption) => {
+    const item = option.inventory_item_id ? inventoryById.get(option.inventory_item_id) : null;
+    return item ? `${item.name} · ${option.inventory_quantity} ${unitById.get(item.stock_unit_id)?.symbol ?? ""}${item.is_active && item.is_stock_tracked ? "" : " (stok tidak aktif)"}` : "Tidak mengurangi stok";
+  };
 
   if (inline && !open) return null;
 
@@ -238,7 +284,7 @@ export default function MenuAddonOptions({
         Pilihan Add-on
         {group && (
           <Typography color="text.secondary" variant="subtitle2">
-            Kelompok: {group.name}
+            Add-on: {group.name}
           </Typography>
         )}
       </DialogTitle>}
@@ -295,14 +341,15 @@ export default function MenuAddonOptions({
               <TableHead>
                 <TableRow>
                   <TableCell>Nama Pilihan</TableCell>
-                  <TableCell>Harga Tambahan</TableCell>
+              <TableCell>Harga Tambahan</TableCell>
+              <TableCell>Bahan & jumlah</TableCell>
                   <TableCell>Status</TableCell>
                   <TableCell align="right">Aksi</TableCell>
                 </TableRow>
               </TableHead>
 
               <TableBody>
-                {options.map((option) => (
+                {pagedOptions.map((option) => (
                   <TableRow key={option.id}>
                     <TableCell>
                       <Typography sx={{ fontWeight: 600 }}>
@@ -316,6 +363,7 @@ export default function MenuAddonOptions({
                     </TableCell>
 
                     <TableCell>{formatPrice(option.price_delta)}</TableCell>
+                    <TableCell>{inventorySummary(option)}</TableCell>
 
                     <TableCell>
                       <Switch
@@ -344,7 +392,7 @@ export default function MenuAddonOptions({
               </TableBody>
             </Table>
           </TableContainer>
-        )}
+        )}{pagination}
       </DialogContent>
 
       {!inline && <DialogActions>
@@ -353,13 +401,13 @@ export default function MenuAddonOptions({
       }
 
       {/* Form Tambah / Edit Pilihan */}
-      <Dialog open={formOpen} onClose={handleCloseForm} fullWidth maxWidth="sm">
-        <DialogTitle>
-          {editingOption ? "Edit Pilihan Add-on" : "Tambah Pilihan Add-on"}
+      <Dialog open={formOpen} onClose={handleCloseForm} fullWidth maxWidth="sm" slotProps={{ paper: { sx: { borderRadius: 3.5, overflow: "hidden" } } }}>
+        <DialogTitle component="div" sx={{ p: 2.5, background: "linear-gradient(120deg,#fffaf3 0%,#f4e4d2 100%)", borderBottom: "1px solid #eee7df" }}>
+          <Stack direction="row" spacing={1.25} sx={{ alignItems: "center" }}><Avatar variant="rounded" sx={{ bgcolor: "#f8e8d7", color: "#a64b0b", borderRadius: 2 }}><TuneRounded /></Avatar><Box><Typography variant="h6" sx={{ fontWeight: 900 }}>{editingOption ? "Edit Pilihan Add-on" : "Tambah Pilihan Add-on"}</Typography><Typography variant="body2" color="text.secondary">Atur nama, harga, dan bahan untuk pilihan ini.</Typography></Box></Stack>
         </DialogTitle>
 
         <DialogContent>
-          <Stack spacing={2} sx={{ mt: 1 }}>
+          <Stack spacing={2} sx={{ mt: 2.25 }}>
             {error && (
               <Alert severity="error" onClose={() => setError("")}>
                 {error}
@@ -394,22 +442,22 @@ export default function MenuAddonOptions({
               fullWidth
             />
 
-            <TextField
+            <CurrencyTextField
               label="Harga Tambahan"
-              type="number"
               value={form.price_delta}
-              onChange={(event) =>
-                setForm({
-                  ...form,
-                  price_delta: Number(event.target.value),
-                })
-              }
-              slotProps={{
-                htmlInput: { min: 0, step: 500 },
-              }}
+              onValueChange={(price_delta) => setForm({ ...form, price_delta: Number(price_delta) })}
               helperText="Masukkan 0 jika pilihan tidak dikenakan biaya."
               fullWidth
             />
+
+            <FormControl fullWidth>
+              <InputLabel id="addon-inventory-item-label">Bahan inventori</InputLabel>
+              <Select labelId="addon-inventory-item-label" label="Bahan inventori" value={form.inventory_item_id} onChange={(event) => setForm({ ...form, inventory_item_id: event.target.value })}>
+                <MenuItem value=""><em>Tidak mengurangi stok</em></MenuItem>
+                {selectableInventoryItems.map((item) => <MenuItem key={item.id} value={item.id}>{item.name} · {unitById.get(item.stock_unit_id)?.symbol ?? "satuan"}</MenuItem>)}
+              </Select>
+            </FormControl>
+            {form.inventory_item_id && <TextField label={`Jumlah per pilihan (${unitById.get(inventoryById.get(form.inventory_item_id)?.stock_unit_id ?? "")?.symbol ?? "satuan stok"})`} type="number" value={form.inventory_quantity} onChange={(event) => setForm({ ...form, inventory_quantity: event.target.value })} slotProps={{ htmlInput: { min: 0.0001, step: "any" } }} helperText="Jumlah ini akan dikurangi dari stok setiap pilihan add-on dipesan." fullWidth />}
 
             <Stack direction="row" sx={{ alignItems: "center" }}>
               <Switch

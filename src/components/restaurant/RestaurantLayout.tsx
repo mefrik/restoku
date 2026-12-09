@@ -38,8 +38,8 @@ const primaryItems = [
   { label: "Dapur", path: "dapur", icon: <KitchenOutlinedIcon /> },
 ];
 const managementItems = [
-  { label: "Menu", path: "menu", icon: <RestaurantMenuOutlinedIcon /> },
   { label: "Meja", path: "meja", icon: <TableRestaurantRoundedIcon /> },
+  { label: "Menu", path: "menu", icon: <RestaurantMenuOutlinedIcon /> },
   { label: "Inventori", path: "inventori", icon: <Inventory2OutlinedIcon /> },
   { label: "Karyawan", path: "karyawan", icon: <PeopleOutlineOutlinedIcon /> },
   { label: "Finance", path: "finance", icon: <AccountBalanceWalletOutlinedIcon /> },

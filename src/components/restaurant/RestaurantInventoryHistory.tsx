@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Box, Card, CardContent, Chip, CircularProgress, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from "@mui/material";
+import { Box, Card, CardContent, Chip, CircularProgress, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tab, Tabs, TextField, Typography } from "@mui/material";
 import { supabase } from "../../lib/supabase";
 import { useListPagination } from "../common/useListPagination";
 import FeedbackSnackbar from "../common/FeedbackSnackbar";
@@ -30,6 +30,7 @@ const RestaurantInventoryHistory = ({ restaurantId }: { restaurantId: string }) 
   const [rows, setRows] = useState<Array<{ usage: UsageRow; item: OrderItem; order: Order; selectedOptions: string }>>([]);
   const [movements, setMovements] = useState<StockMovement[]>([]);
   const [search, setSearch] = useState("");
+  const [activeTab, setActiveTab] = useState<"usage" | "movement">("usage");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -96,19 +97,23 @@ const RestaurantInventoryHistory = ({ restaurantId }: { restaurantId: string }) 
   const { pageItems, controls: pagination } = useListPagination(visibleRows);
   const { pageItems: movementPageItems, controls: movementPagination } = useListPagination(visibleMovements);
   return <Card elevation={0} sx={{ border: "1px solid #e5ebf2", borderRadius: 3, overflow: "hidden" }}><CardContent sx={{ p: { xs: 1.75, sm: 2.5 } }}>
-    <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} sx={{ alignItems: { sm: "center" }, justifyContent: "space-between", mb: 2 }}><Box><Typography variant="h6" sx={{ fontWeight: 850 }}>Riwayat pemakaian inventori</Typography><Typography variant="body2" color="text.secondary">Telusuri stok dan kemasan yang digunakan di setiap pesanan.</Typography></Box><Chip size="small" label={`${visibleRows.length.toLocaleString("id-ID")} komponen`} sx={{ alignSelf: { xs: "flex-start", sm: "center" }, bgcolor: "#f8e8d7", color: "#8f410d", fontWeight: 800 }} /></Stack>
     <TextField fullWidth size="small" label="Cari histori stok" placeholder="Nomor order, sumber, atau nama stok" value={search} onChange={(event) => setSearch(event.target.value)} sx={{ mb: 2, "& .MuiOutlinedInput-root": { borderRadius: 2.25, bgcolor: "#fff" } }} />
     <FeedbackSnackbar open={Boolean(error)} severity="error" message={error} onClose={() => setError("")} />
-    <Box sx={{ mb: 3 }}>
-      <Stack direction={{ xs: "column", sm: "row" }} spacing={1} sx={{ alignItems: { sm: "center" }, justifyContent: "space-between", mb: 1.5 }}><Box><Typography variant="h6" sx={{ fontWeight: 850 }}>Histori stok</Typography><Typography variant="body2" color="text.secondary">Pergerakan stok masuk dan keluar beserta sumber transaksinya.</Typography></Box><Chip size="small" label={`${visibleMovements.length.toLocaleString("id-ID")} pergerakan`} sx={{ alignSelf: { xs: "flex-start", sm: "center" }, bgcolor: "#f8e8d7", color: "#8f410d", fontWeight: 800 }} /></Stack>
+    <Tabs value={activeTab} onChange={(_, value: "usage" | "movement") => setActiveTab(value)} variant="scrollable" allowScrollButtonsMobile sx={{ mb: 2, borderBottom: "1px solid #eee7df", "& .MuiTab-root": { minHeight: 46, textTransform: "none", fontWeight: 750 } }}>
+      <Tab value="usage" label="Riwayat pemakaian inventori" />
+      <Tab value="movement" label="Pergerakan stok" />
+    </Tabs>
+    {activeTab === "movement" && <Box sx={{ mb: 1 }}>
+      <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>Pergerakan stok masuk dan keluar beserta sumber transaksinya.</Typography>
       {!visibleMovements.length ? <Typography color="text.secondary" sx={{ textAlign: "center", py: 4 }}>Belum ada pergerakan stok untuk pencarian ini.</Typography> : <TableContainer sx={{ border: "1px solid #eee7df", borderRadius: 2.5 }}><Table size="small" sx={{ minWidth: 850 }}><TableHead><TableRow sx={{ bgcolor: "#faf8f5" }}><TableCell sx={{ fontWeight: 800 }}>Waktu</TableCell><TableCell sx={{ fontWeight: 800 }}>Status</TableCell><TableCell sx={{ fontWeight: 800 }}>Sumber</TableCell><TableCell sx={{ fontWeight: 800 }}>Nama stok</TableCell><TableCell align="right" sx={{ fontWeight: 800 }}>Jumlah</TableCell><TableCell align="right" sx={{ fontWeight: 800 }}>Biaya</TableCell></TableRow></TableHead><TableBody>{movementPageItems.map((row) => {
         const isIn = row.quantity_change > 0;
         const quantity = `${quantityFormat(Math.abs(row.quantity_change))}${row.unit_symbol ? ` ${row.unit_symbol}` : ""}`;
         return <TableRow key={row.id} hover><TableCell sx={{ whiteSpace: "nowrap" }}>{new Date(row.created_at).toLocaleString("id-ID")}</TableCell><TableCell><Chip size="small" label={isIn ? "In" : "Out"} sx={{ minWidth: 54, fontWeight: 800, bgcolor: isIn ? "#e8f5ed" : "#fff0ed", color: isIn ? "#247443" : "#b33b2e" }} /></TableCell><TableCell sx={{ fontWeight: 700 }}>{movementSource(row)}</TableCell><TableCell sx={{ fontWeight: 700 }}>{row.item_name}</TableCell><TableCell align="right" sx={{ whiteSpace: "nowrap", fontWeight: 750 }}>{quantity}</TableCell><TableCell align="right" sx={{ whiteSpace: "nowrap", fontWeight: 800 }}>{money(row.total_cost)}</TableCell></TableRow>;
       })}</TableBody></Table></TableContainer>}{movementPagination}
     </Box>
-    <Box sx={{ borderTop: "1px solid #eee7df", pt: 2 }}>
-    <Typography variant="h6" sx={{ fontWeight: 850 }}>Rincian pemakaian inventori</Typography>
+    }
+    {activeTab === "usage" && <Box>
+    <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>Telusuri stok dan kemasan yang digunakan di setiap pesanan.</Typography>
     {loading ? <Box sx={{ py: 7, display: "grid", placeItems: "center" }}><CircularProgress /></Box> : !visibleRows.length ? <Typography color="text.secondary" sx={{ textAlign: "center", py: 6 }}>{rows.length ? "Tidak ada pemakaian untuk nomor order ini." : "Belum ada histori pemakaian stok atau kemasan."}</Typography> : <TableContainer sx={{ border: "1px solid #eee7df", borderRadius: 2.5 }}><Table size="small" sx={{ minWidth: 1050 }}><TableHead><TableRow sx={{ bgcolor: "#faf8f5" }}><TableCell sx={{ fontWeight: 800 }}>Waktu</TableCell><TableCell sx={{ fontWeight: 800 }}>No. order</TableCell><TableCell sx={{ fontWeight: 800 }}>Menu</TableCell><TableCell sx={{ fontWeight: 800 }}>Varian / add-on</TableCell><TableCell sx={{ fontWeight: 800 }}>Jenis inventori</TableCell><TableCell sx={{ fontWeight: 800 }}>Nama</TableCell><TableCell align="right" sx={{ fontWeight: 800 }}>Terpakai</TableCell><TableCell align="right" sx={{ fontWeight: 800 }}>Biaya</TableCell></TableRow></TableHead><TableBody>{pageItems.map(({ usage, item, order, selectedOptions }) => {
       const quantity = Number(usage.quantity_per_order) * Number(item.quantity);
       const unitSymbol = usage.unit_symbol ?? "";
@@ -116,7 +121,7 @@ const RestaurantInventoryHistory = ({ restaurantId }: { restaurantId: string }) 
       return <TableRow key={`${usage.component_type}-${usage.id}`} hover><TableCell sx={{ whiteSpace: "nowrap" }}>{new Date(order.confirmed_at ?? order.created_at).toLocaleString("id-ID")}</TableCell><TableCell sx={{ fontWeight: 800, color: "#8f410d", whiteSpace: "nowrap" }}>{order.order_number}</TableCell><TableCell><Typography variant="body2" sx={{ fontWeight: 750 }}>{item.menu_item_name}</Typography><Typography variant="caption" color="text.secondary">{Number(item.quantity).toLocaleString("id-ID")} porsi</Typography></TableCell><TableCell sx={{ maxWidth: 190 }}>{selectedOptions}</TableCell><TableCell><Chip size="small" label={usage.component_type} variant="outlined" sx={{ fontWeight: 650 }} /></TableCell><TableCell sx={{ fontWeight: 700 }}>{usage.name}</TableCell><TableCell align="right" sx={{ whiteSpace: "nowrap", fontWeight: 750 }}>{quantityLabel}</TableCell><TableCell align="right" sx={{ whiteSpace: "nowrap", fontWeight: 800 }}>{money(quantity * Number(usage.unit_cost))}</TableCell></TableRow>;
     })}</TableBody></Table></TableContainer>}{pagination}
     <Stack direction="row" sx={{ mt: 1.5, justifyContent: "space-between" }}><Typography variant="caption" color="text.secondary">Menampilkan hingga 1.000 komponen terbaru.</Typography><Typography variant="caption" color="text.secondary">{visibleRows.length.toLocaleString("id-ID")} baris</Typography></Stack>
-    </Box>
+    </Box>}
   </CardContent></Card>;
 };
 

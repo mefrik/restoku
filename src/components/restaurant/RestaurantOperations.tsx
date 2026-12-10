@@ -5286,7 +5286,7 @@ const RestaurantOperations = ({
                               >
                                 {order.order_number}
                               </Typography>
-                              {operationalMode === "modern" && (
+                              {(operationalMode === "modern" || order.order_status === "cancelled" || orderStatusDisplay(order).label === "Selesai") && (
                                 <Chip
                                   size="small"
                                   color={orderStatusDisplay(order).color}
@@ -5445,7 +5445,7 @@ const RestaurantOperations = ({
                     color: "#1F2937",
                   }}
                 />
-                {operationalMode === "modern" && (
+                {(operationalMode === "modern" || selectedOrder.order_status === "cancelled" || orderStatusDisplay(selectedOrder).label === "Selesai") && (
                   <Chip
                     color={orderStatusDisplay(selectedOrder).color}
                     label={orderStatusDisplay(selectedOrder).label}

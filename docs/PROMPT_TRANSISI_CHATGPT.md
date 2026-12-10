@@ -28,7 +28,7 @@ Working tree dapat berisi perubahan yang belum di-commit. Jangan reset, checkout
 
 ## Status terakhir sebelum melanjutkan
 
-Terakhir diperbarui 10 Desember 2026. Beberapa pekerjaan UI dan QR sudah diimplementasikan tetapi belum tentu di-commit:
+Terakhir diperbarui 10 Desember 2026. Periksa `docs/RESTOKU_PROJECT_GUIDE.md` untuk catatan implementasi lengkap dan tanggal pembaruan. Beberapa pekerjaan UI dan database sudah diimplementasikan tetapi belum tentu di-commit:
 
 - UI Inventori: daftar Stok, Histori Stok, Pembelian Stok, dan Stok Opname dirapikan; form tambah stok, mulai opname, pembelian, kategori, add-on, pilihan add-on, serta meja diselaraskan. Kartu statistik yang menampilkan hitungan/nilai diberi ikon.
 - UI Menu dan tim: dialog undang karyawan, kelola akses, buat peran, pajak, biaya layanan, alasan pembatalan, dan tambah produk mengikuti pola header berikon. Dialog Edit Menu tidak lagi membuat heading nested.
@@ -37,6 +37,14 @@ Terakhir diperbarui 10 Desember 2026. Beberapa pekerjaan UI dan QR sudah diimple
 - Baseline sebelum redesign order tersimpan di `docs/ui-baselines/RestaurantOperations.before-order-list-redesign.tsx`, dan ringkasannya di `docs/ui-baselines/order-list-current.md`. Jangan mengganti file aktif dengan backup kecuali pengguna meminta pemulihan.
 - QR meja yang dimatikan mencabut sesi QR aktif lewat trigger database. Migration `20261210120000_revoke_qr_sessions_for_disabled_tables.sql` sudah diterapkan pada project Supabase ref `gbqtrkrtbduaxvwkbggk`. QR cetak tidak menampilkan petunjuk atau URL mentah; URL tetap terkandung di kode QR.
 - Build terakhir berhasil dengan `npm run build`. Ada warning Vite tentang ukuran chunk JS, tetapi tidak menggagalkan build. Order detail/list belum diperiksa dengan sesi pengguna yang login; lakukan review visual jika akses akun/browser tersedia.
+
+Pembaruan sesi terbaru:
+
+- Ringkasan bisnis (`src/components/restaurant/RestaurantOverview.tsx`) dioptimalkan memakai RPC agregat, selector periode 7/30/90 hari, perbandingan periode sebelumnya, HPP terukur dengan coverage, KPI operasional, serta alert stok berdasarkan hari tersisa dan saran restok.
+- Pembacaan order terbaru di Ringkasan hanya berjalan untuk user dengan izin `pesanan`; data laporan umum disediakan oleh RPC berizin `report.view`. Mode Konvensional menyembunyikan status antrean Modern dan metrik persiapan dapur.
+- Migration `20261210143000_restaurant_overview_metrics.sql` sudah diterapkan ke Supabase ref `gbqtrkrtbduaxvwkbggk`; RPC sudah dipanggil dan struktur JSON hasilnya diverifikasi. Lihat panduan proyek untuk definisi metrik serta batasan perhitungan laba.
+- Build sesudah perubahan Ringkasan berhasil. Warning chunk Vite >500 kB masih ada dan perlu dipisahkan sebagai pekerjaan optimasi bundle; review visual dan uji role belum dilakukan.
+- Working tree masih memuat banyak perubahan yang belum di-commit, termasuk `RestaurantOverview.tsx`, `RestaurantDashboardPage.tsx`, menu, inventory, `.playwright-mcp/`, dan migration SKU/kemasan/Ringkasan. Jangan membuang perubahan yang tidak terkait task baru.
 
 Sebelum mengubah kode, periksa `git status` dan baca bagian pembaruan 10 Desember di panduan proyek. Repository memiliki banyak perubahan belum commit dari pekerjaan sebelumnya. Jangan menghapus atau meresetnya.
 

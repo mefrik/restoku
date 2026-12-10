@@ -178,6 +178,20 @@ Pada 9 Desember 2026, perubahan terbaru mencakup:
 
 Build frontend terakhir pada sesi implementasi ini berhasil (`npm run build`). Keberhasilan build tidak menggantikan pemeriksaan visual, alur transaksi nyata, atau verifikasi RLS per role.
 
+### Lanjutan 10 Desember 2026 — Ringkasan bisnis
+
+- `src/components/restaurant/RestaurantOverview.tsx` memakai RPC `get_restaurant_overview_metrics` untuk data agregat. Pembacaan langsung daftar order terbaru hanya dilakukan jika `canViewOrders` aktif; komponen order terbaru disembunyikan untuk user tanpa izin tersebut.
+- Periode laporan dapat dipilih 7, 30, atau 90 hari. Penjualan, transaksi, dan rata-rata tiket dibandingkan dengan periode sebelumnya yang durasinya sama. Grafik 90 hari diringkas per pekan.
+- Definisi angka: penjualan bersih = subtotal pesanan selesai dikurangi diskon; pajak dan biaya layanan disajikan terpisah. Pembayaran masuk dan refund mengikuti status pembayaran dari view `v_daily_sales`.
+- Performa menu menampilkan omzet, kuantitas, transaksi, laba kotor terukur, dan persentase cakupan biaya dari snapshot resep/kemasan pada order. Laba ini adalah laba kotor terukur, bukan laba bersih; tidak mengurangi sewa, gaji, dan biaya tetap. Biaya yang tidak memiliki snapshot tidak dianggap nol secara diam-diam.
+- Operasional menampilkan antrean per status pada mode Modern, jumlah pesanan berjalan pada mode Konvensional, pesanan aktif lebih dari 30 menit, rata-rata waktu selesai, waktu persiapan (hanya jika user berizin Dapur dan mode Modern), jam tersibuk, serta komposisi dine-in/takeaway.
+- Bagian stok menampilkan stok di bawah minimum atau yang diperkirakan habis dalam 14 hari, saran restok, dan estimasi biayanya. Sisa hari dihitung dari penggunaan stok tercatat dalam 30 hari.
+- RPC menggunakan `SECURITY DEFINER`, `SET search_path TO ''`, memeriksa `auth.uid()` dan `report.view`, lalu membatasi hasil stok dengan izin inventori. Execute dicabut dari `PUBLIC`/`anon` dan diberikan kepada `authenticated`.
+- Migration `supabase/migrations/20261210143000_restaurant_overview_metrics.sql` sudah diterapkan ke Supabase project `gbqtrkrtbduaxvwkbggk`. RPC berhasil diverifikasi melalui query dengan konteks owner; struktur hasil mencakup `current`, `previous`, `daily`, `top_products`, `profit`, `operations`, dan `low_stock`.
+- `RestaurantDashboardPage.tsx` meneruskan izin Orders/Menu/Inventory/Kitchen, akses Kasir, dan mode operasional ke Ringkasan. Realtime order/payment tetap aktif dengan debounce 600 ms; fallback refresh periodik 60 detik.
+- Build terakhir sesudah perubahan Ringkasan: `npm run build` sukses (`tsc -b` dan Vite build). Vite tetap memberi peringatan ukuran chunk di atas 500 kB; tidak menggagalkan build. Belum ada review visual browser atau verifikasi semua metrik melalui beberapa role.
+- Working tree saat catatan ini dibuat belum di-commit. Perubahan sebelumnya di Menu/Inventori dan migrasi lain masih ada; jangan reset/clean/checkout massal. Jalankan `git status` sebelum melanjutkan.
+
 ## 9. Hal yang perlu diverifikasi saat melanjutkan
 
 1. **Izin akses submenu opname:** pemetaan halaman Inventori di `src/lib/restaurantAccess.ts` saat ini terutama memakai `inventory.view`, `inventory.stock.view`, dan `inventory.purchase.view`. Jika role hanya diberi `inventory.stocktake.view`, pastikan ia tetap dapat membuka halaman induk Inventori (atau tambahkan permission itu ke pemetaan).

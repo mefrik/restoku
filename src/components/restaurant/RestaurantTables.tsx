@@ -11,6 +11,7 @@ import SearchRoundedIcon from "@mui/icons-material/SearchRounded";
 import TableRestaurantRoundedIcon from "@mui/icons-material/TableRestaurantRounded";
 import { QRCodeSVG } from "qrcode.react";
 import { supabase } from "../../lib/supabase";
+import FeedbackSnackbar from "../common/FeedbackSnackbar";
 
 type DiningTable = { id: string; table_name: string; area_name: string | null; capacity: number; qr_enabled: boolean; is_active: boolean };
 type TableOrder = { table_id: string };
@@ -122,7 +123,7 @@ const RestaurantTables = ({ restaurantId }: { restaurantId: string }) => {
 
   if (loading) return <Box sx={{ py: 10, display: "grid", placeItems: "center" }}><CircularProgress sx={{ color: "#a64b0b" }} /></Box>;
   return <Box>
-    {notice && <Alert severity={notice.severity} onClose={() => setNotice(null)} sx={{ mb: 2, borderRadius: 2.5 }}>{notice.text}</Alert>}
+    <FeedbackSnackbar open={Boolean(notice)} severity={notice?.severity} message={notice?.text} onClose={() => setNotice(null)} />
     <Card elevation={0} sx={{ mb: 2.25, border: "1px solid #eee7df", borderRadius: 3, background: "linear-gradient(115deg,#fffaf3 0%,#f4e4d2 100%)" }}><CardContent sx={{ px: { xs: 1.75, sm: 2.25 }, py: { xs: 1.75, sm: 2 }, "&:last-child": { pb: { xs: 1.75, sm: 2 } } }}><Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} sx={{ alignItems: { xs: "stretch", sm: "center" }, justifyContent: "space-between" }}><Box><Stack direction="row" spacing={1.2} sx={{ alignItems: "center" }}><Avatar sx={{ bgcolor: "#f8e8d7", color: "#a64b0b" }}><TableRestaurantRoundedIcon /></Avatar><Box><Typography variant="h6" sx={{ fontWeight: 900, color: "#302922" }}>Meja restoran</Typography><Typography variant="body2" color="text.secondary">Atur area, kapasitas, layanan QR, dan pantau meja terisi.</Typography></Box></Stack></Box><Button variant="contained" startIcon={<AddRoundedIcon />} onClick={openCreate} sx={{ minHeight: 46, borderRadius: 2.5, bgcolor: "#a64b0b", fontWeight: 850, "&:hover": { bgcolor: "#883d0a" } }}>Tambah meja</Button></Stack></CardContent></Card>
     <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(3,minmax(0,1fr))" }, gap: 1.5, mb: 2.25 }}>
       {[["Total meja", tables.length, <TableRestaurantRoundedIcon />], ["Terisi", occupiedCount, <PeopleAltRoundedIcon />], ["Kosong", Math.max(0, tables.length - occupiedCount), <QrCode2RoundedIcon />]].map(([label, count, icon]) => <Card key={String(label)} elevation={0} sx={{ border: "1px solid #eee7df", borderRadius: 2.75 }}><CardContent sx={{ display: "flex", alignItems: "center", gap: 1.5, py: "16px !important" }}><Avatar sx={{ width: 44, height: 44, bgcolor: "#f8e8d7", color: "#a64b0b" }}>{icon}</Avatar><Box><Typography variant="body2" color="text.secondary">{label}</Typography><Typography variant="h5" sx={{ lineHeight: 1.15, fontWeight: 900 }}>{count}</Typography></Box></CardContent></Card>)}

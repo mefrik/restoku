@@ -20,7 +20,7 @@ BEGIN
   v_updated := replace(
     v_updated,
     'AND mag.menu_item_id=v_menu.id AND mag.restaurant_id=ma.restaurant_id',
-    'AND mag.menu_item_id=v_menu.id AND mag.restaurant_id=ma.restaurant_id AND (mag.category_id IS NULL OR mag.category_id IS NOT DISTINCT FROM v_menu.category_id)'
+    'AND mag.menu_item_id=v_menu.id AND mag.restaurant_id=ma.restaurant_id AND EXISTS (SELECT 1 FROM public.menu_addon_groups category_group WHERE category_group.id=mag.addon_group_id AND (category_group.category_id IS NULL OR category_group.category_id IS NOT DISTINCT FROM v_menu.category_id))'
   );
 
   IF v_updated = v_definition THEN

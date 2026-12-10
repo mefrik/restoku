@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { AddRounded, DeleteOutlineRounded, Inventory2Outlined, SaveRounded } from "@mui/icons-material";
-import { Alert, Box, Button, Card, CardContent, CircularProgress, FormControl, IconButton, InputLabel, MenuItem, Select, Stack, TextField, Typography } from "@mui/material";
+import { Alert, Avatar, Box, Button, Card, CardContent, CircularProgress, FormControl, IconButton, InputLabel, MenuItem, Paper, Select, Stack, TextField, Typography } from "@mui/material";
 import CurrencyTextField from "../common/CurrencyTextField";
+import RestaurantTabs from "./RestaurantTabs";
 import { supabase } from "../../lib/supabase";
+import FeedbackSnackbar from "../common/FeedbackSnackbar";
 
 type Category = { id: string; name: string };
 type StockItem = { id: string; name: string; stock_unit_id: string };
@@ -64,15 +66,17 @@ export default function MenuPackaging({ restaurantId }: { restaurantId: string }
   const update = (index: number, changes: Partial<Row>) => setRows((current) => current.map((row, i) => i === index ? { ...row, ...changes } : row));
   const unitById = new Map(units.map((u) => [u.id, u.symbol]));
 
-  if (loading && !categories.length) return <Box sx={{ py: 7, display: "grid", placeItems: "center" }}><CircularProgress /></Box>;
   return <Stack spacing={2}>
-    {message && <Alert severity={message.error ? "error" : "success"}>{message.text}</Alert>}
-    <Card variant="outlined" sx={{ borderRadius: 3, borderColor: "#ead9c6", background: "linear-gradient(120deg,#fffaf3,#fff)" }}><CardContent>
-      <Stack direction="row" spacing={1.5} sx={{ alignItems: "center", mb: 1 }}><Inventory2Outlined color="warning"/><Box><Typography variant="h6" sx={{ fontWeight: 850 }}>Kemasan berdasarkan kategori</Typography><Typography variant="body2" color="text.secondary">Atur sekali untuk semua produk dalam kategori. Persediaan akan diambil dari stok inventori saat pesanan takeaway dikonfirmasi.</Typography></Box></Stack>
-      <FormControl fullWidth size="small" sx={{ mt: 1 }}><InputLabel id="packaging-category">Kategori menu</InputLabel><Select labelId="packaging-category" label="Kategori menu" value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>{categories.map((c) => <MenuItem key={c.id} value={c.id}>{c.name}</MenuItem>)}</Select></FormControl>
-    </CardContent></Card>
-    {!categories.length ? <Alert severity="info">Tambahkan kategori menu terlebih dahulu.</Alert> : <Card variant="outlined" sx={{ borderRadius: 3 }}><CardContent>
-      <Stack direction={{ xs: "column", sm: "row" }} spacing={1} sx={{ alignItems: { sm: "center" }, justifyContent: "space-between" }}><Box><Typography variant="h6" sx={{ fontWeight: 850 }}>Kemasan takeaway</Typography><Typography variant="body2" color="text.secondary">Jumlah dan biaya yang ditagihkan untuk setiap porsi.</Typography></Box><Button startIcon={<AddRounded />} onClick={add}>Tambah kemasan</Button></Stack>
+    <FeedbackSnackbar open={Boolean(message)} severity={message?.error ? "error" : "success"} message={message?.text} onClose={() => setMessage(null)} />
+    <Paper elevation={0} sx={{ display: "flex", alignItems: "center", gap: 1.5, p: { xs: 1.75, sm: 2.25 }, border: "1px solid #eee7df", borderRadius: 3, background: "linear-gradient(115deg,#fffaf3 0%,#f4e4d2 100%)", flexWrap: { xs: "wrap", sm: "nowrap" } }}>
+      <Avatar sx={{ width: 48, height: 48, bgcolor: "#f8e8d7", color: "#a64b0b" }}><Inventory2Outlined /></Avatar>
+      <Box sx={{ flex: 1, minWidth: 170 }}><Typography variant="h5" sx={{ fontWeight: 850, color: "#29231e" }}>Kemasan</Typography><Typography variant="body2" color="text.secondary">Atur kemasan takeaway dan biayanya untuk setiap kategori menu.</Typography></Box>
+      <Button variant="contained" startIcon={<AddRounded />} onClick={add} disabled={!categoryId} sx={{ minHeight: 42, borderRadius: 2.25, px: 2, fontWeight: 800, whiteSpace: "nowrap", ml: { xs: "auto", sm: 0 } }}>Tambah kemasan</Button>
+    </Paper>
+    {loading && !categories.length ? <Box sx={{ py: 7, display: "grid", placeItems: "center" }}><CircularProgress /></Box> : !categories.length ? <Alert severity="info">Tambahkan kategori menu terlebih dahulu.</Alert> : <>
+      <RestaurantTabs value={categoryId} onChange={setCategoryId} ariaLabel="Kategori kemasan" tabs={categories.map((category) => ({ value: category.id, label: category.name }))} />
+      <Card variant="outlined" sx={{ borderRadius: 3 }}><CardContent>
+      <Stack direction={{ xs: "column", sm: "row" }} spacing={1} sx={{ alignItems: { sm: "center" }, justifyContent: "space-between" }}><Box><Typography variant="h6" sx={{ fontWeight: 850 }}>Kemasan takeaway · {categories.find((category) => category.id === categoryId)?.name}</Typography><Typography variant="body2" color="text.secondary">Kemasan yang tersedia untuk produk di kategori ini. Pemilihan produk dapat disesuaikan di Edit Menu.</Typography></Box></Stack>
       {loading ? <Box sx={{ py: 3, display: "grid", placeItems: "center" }}><CircularProgress size={24}/></Box> : rows.length === 0 ? <Typography color="text.secondary" sx={{ py: 3, textAlign: "center" }}>Belum ada kemasan untuk kategori ini.</Typography> : <Stack spacing={1.25} sx={{ mt: 2 }}>{rows.map((row, index) => {
         const selected = items.find((i) => i.id === row.inventory_item_id); const symbol = selected ? unitById.get(selected.stock_unit_id) : "";
         return <Stack key={row.id ?? index} direction={{ xs: "column", sm: "row" }} spacing={1} sx={{ alignItems: { sm: "center" } }}>
@@ -83,6 +87,7 @@ export default function MenuPackaging({ restaurantId }: { restaurantId: string }
         </Stack>;
       })}</Stack>}
       <Stack direction="row" sx={{ justifyContent: "flex-end", mt: 2 }}><Button variant="contained" startIcon={<SaveRounded/>} onClick={save} disabled={saving || loading || !categoryId}>{saving ? "Menyimpan…" : "Simpan Perubahan"}</Button></Stack>
-    </CardContent></Card>}
+      </CardContent></Card>
+    </>}
   </Stack>;
 }

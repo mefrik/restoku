@@ -188,9 +188,27 @@ Build frontend terakhir pada sesi implementasi ini berhasil (`npm run build`). K
 - Bagian stok menampilkan stok di bawah minimum atau yang diperkirakan habis dalam 14 hari, saran restok, dan estimasi biayanya. Sisa hari dihitung dari penggunaan stok tercatat dalam 30 hari.
 - RPC menggunakan `SECURITY DEFINER`, `SET search_path TO ''`, memeriksa `auth.uid()` dan `report.view`, lalu membatasi hasil stok dengan izin inventori. Execute dicabut dari `PUBLIC`/`anon` dan diberikan kepada `authenticated`.
 - Migration `supabase/migrations/20261210143000_restaurant_overview_metrics.sql` sudah diterapkan ke Supabase project `gbqtrkrtbduaxvwkbggk`. RPC berhasil diverifikasi melalui query dengan konteks owner; struktur hasil mencakup `current`, `previous`, `daily`, `top_products`, `profit`, `operations`, dan `low_stock`.
+- Pilihan kemasan takeaway per menu memakai `menu_items.packaging_selection_ids`: `NULL` mengikuti default kategori, sedangkan array eksplisit memilih subset (termasuk array kosong untuk tanpa kemasan). Migration `supabase/migrations/20261210150000_menu_item_packaging_selection.sql` sudah diterapkan ke Supabase project `gbqtrkrtbduaxvwkbggk`; konektor mencatat versi `20261210050159`. Kolom serta filter pada RPC `get_takeaway_packaging` dan `create_order` sudah diverifikasi.
 - `RestaurantDashboardPage.tsx` meneruskan izin Orders/Menu/Inventory/Kitchen, akses Kasir, dan mode operasional ke Ringkasan. Realtime order/payment tetap aktif dengan debounce 600 ms; fallback refresh periodik 60 detik.
 - Build terakhir sesudah perubahan Ringkasan: `npm run build` sukses (`tsc -b` dan Vite build). Vite tetap memberi peringatan ukuran chunk di atas 500 kB; tidak menggagalkan build. Belum ada review visual browser atau verifikasi semua metrik melalui beberapa role.
 - Working tree saat catatan ini dibuat belum di-commit. Perubahan sebelumnya di Menu/Inventori dan migrasi lain masih ada; jangan reset/clean/checkout massal. Jalankan `git status` sebelum melanjutkan.
+
+### Lanjutan 10 Desember 2026 — Keamanan dan keandalan
+
+- View `public.v_kitchen_display` kini memakai `security_invoker`, sehingga RLS tabel asal berlaku saat dibaca; akses `anon` ke view dicabut dan `authenticated` tetap memiliki akses baca. Fungsi trigger `revoke_disabled_table_qr_sessions()` tidak lagi dapat dipanggil melalui RPC. Migration `supabase/migrations/20261210160000_harden_kitchen_view_and_trigger.sql` telah diterapkan ke project Supabase.
+- Verifikasi pascamigrasi: opsi view `security_invoker=true`, akses SELECT authenticated aktif, akses anon nonaktif, fungsi trigger tidak dapat dieksekusi anon/authenticated, dan trigger tetap terpasang. Temuan advisor untuk security-definer view hilang; dua endpoint QR publik yang tersisa memang dipakai untuk pemesanan QR dan tetap perlu audit token berkala.
+- Advisor masih menunjukkan perlindungan kata sandi bocor nonaktif; ubah melalui pengaturan Auth project karena konektor saat ini tidak menyediakan pengaturan tersebut. RPC security-definer untuk pengguna login tetap membutuhkan audit per fungsi; jangan mencabutnya massal karena merupakan endpoint alur aplikasi.
+- Kasir mendeteksi status koneksi browser, memberi peringatan saat perangkat offline, mempertahankan keranjang di `sessionStorage`, dan menonaktifkan pengiriman/pembayaran selama offline. Ini bukan antrean transaksi offline.
+- Modul operasional utama dimuat secara lazy. Setelah pemisahan chunk, `RestaurantDashboardPage` turun menjadi sekitar 224 kB dan `RestaurantOperations` sekitar 127 kB; chunk awal `index` masih sekitar 585 kB.
+- Build setelah perubahan berhasil. Belum dilakukan uji visual maupun transaksi dengan beberapa role.
+
+### Lanjutan 10 Desember 2026 — Mode offline (fondasi POS)
+
+- Navbar workspace menampilkan status koneksi dan antrean di sebelah kanan tanggal: terhubung, offline, menyinkronkan, jumlah antrean, atau transaksi yang perlu ditinjau.
+- Service worker production menyimpan app shell dan aset yang pernah dibuka. Workspace, katalog POS, opsi menu yang pernah dibuka, serta kapasitas stok terakhir disimpan per pengguna/restoran di IndexedDB.
+- Transaksi POS dapat disimpan di IndexedDB ketika offline. Order dan pembayaran memakai kunci idempotensi yang sama saat dicoba ulang; transaksi dikirim otomatis ketika koneksi kembali selama Restoku terbuka, atau saat aplikasi dibuka lagi. Server tetap menjadi sumber kebenaran untuk harga, izin, ketersediaan menu, dan stok. Jika total berubah atau server menolak order, transaksi ditahan untuk ditinjau dan tidak ditandai lunas otomatis.
+- Cakupan ini belum berarti semua Restoku offline-first. Perubahan Inventori, Menu, Pengaturan, staf, perpindahan status dapur, dan pesanan QR masih memerlukan koneksi; sinkronisasi latar belakang setelah browser ditutup belum diaktifkan. Jangan menyebut fitur offline penuh sebelum modul-modul itu mempunyai cache, antrean perubahan, aturan konflik, dan verifikasi per role.
+- Build berhasil setelah perubahan; perlu uji nyata dengan mematikan jaringan pada browser terautentikasi untuk memastikan service worker, antrean IndexedDB, status navbar, dan pemulihan order sebelum dinyatakan siap produksi.
 
 ## 9. Hal yang perlu diverifikasi saat melanjutkan
 
@@ -199,7 +217,7 @@ Build frontend terakhir pada sesi implementasi ini berhasil (`npm run build`). K
 3. **Stok add-on/kemasan:** status ketersediaan produk umum mengevaluasi resep utama dan resep varian. Add-on opsional dan kemasan layanan memiliki availability yang lebih spesifik; validasi stoknya perlu dipastikan saat order dibuat/diterima, tanpa membuat menu dine-in habis hanya karena kemasan takeaway kosong.
 4. **Kuantitas besar dan persaingan checkout:** status menu menunjukkan kemampuan menyediakan minimal satu konfigurasi/porsi. Pastikan RPC mencegah oversell saat beberapa kasir mengonfirmasi order bersamaan atau jumlah order melebihi saldo.
 5. **Flow pembayaran, pembatalan dan refund:** pastikan pergerakan stok sesuai aturan bisnis (kapan stok benar-benar dianggap terpakai dan kapan harus dikembalikan).
-6. **Privilege database:** saat menjalankan advisor Supabase, ada temuan keamanan pada objek yang telah ada sebelumnya (termasuk view `v_kitchen_display` bertipe SECURITY DEFINER dan berbagai RPC SECURITY DEFINER). Audit terpisah diperlukan; jangan mengubah RPC guest QR atau operasional tanpa memahami kebutuhan dan kebijakan RLS.
+6. **Privilege database:** view dapur dan hak eksekusi fungsi trigger sudah diperbaiki. Tindak lanjut: periksa token dan pembatasan pada RPC QR publik, audit RPC security-definer terautentikasi per fungsi, dan aktifkan perlindungan kata sandi bocor melalui pengaturan Auth project.
 
 ## 10. Cara memulai sesi pengembangan baru
 

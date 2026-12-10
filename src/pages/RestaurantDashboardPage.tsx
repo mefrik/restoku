@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Navigate, useNavigate, useParams } from "react-router-dom";
 import {
   Alert,
@@ -11,20 +11,22 @@ import { supabase } from "../lib/supabase";
 import { useAuth } from "../contexts/AuthContext";
 import { getAllowedRestaurantSections } from "../lib/restaurantAccess";
 import RestaurantLayout from "../components/restaurant/RestaurantLayout";
-import RestaurantOverview from "../components/restaurant/RestaurantOverview";
 import RestaurantModulePlaceholder from "../components/restaurant/RestaurantModulePlaceholder";
+import { getOfflineCatalog, isOfflineNetworkError, saveOfflineCatalog } from "../lib/offlineOrders";
 import MenuCategories from "../components/restaurant/MenuCategories";
 import MenuItems from "../components/restaurant/MenuItems";
 import MenuAddons from "../components/restaurant/MenuAddons";
 import MenuPackaging from "../components/restaurant/MenuPackaging";
 import RestaurantTabs from "../components/restaurant/RestaurantTabs";
-import RestaurantOperations from "../components/restaurant/RestaurantOperations";
-import RestaurantInventory from "../components/restaurant/RestaurantInventory";
-import RestaurantSettings from "../components/restaurant/RestaurantSettings";
-import RestaurantTables from "../components/restaurant/RestaurantTables";
-import RestaurantFinance from "../components/restaurant/RestaurantFinance";
-import RestaurantTeam from "../components/restaurant/RestaurantTeam";
-import RestaurantKitchen from "../components/restaurant/RestaurantKitchen";
+
+const RestaurantOverview = lazy(() => import("../components/restaurant/RestaurantOverview"));
+const RestaurantOperations = lazy(() => import("../components/restaurant/RestaurantOperations"));
+const RestaurantInventory = lazy(() => import("../components/restaurant/RestaurantInventory"));
+const RestaurantSettings = lazy(() => import("../components/restaurant/RestaurantSettings"));
+const RestaurantTables = lazy(() => import("../components/restaurant/RestaurantTables"));
+const RestaurantFinance = lazy(() => import("../components/restaurant/RestaurantFinance"));
+const RestaurantTeam = lazy(() => import("../components/restaurant/RestaurantTeam"));
+const RestaurantKitchen = lazy(() => import("../components/restaurant/RestaurantKitchen"));
 
 interface Restaurant {
   id: string;
@@ -36,6 +38,15 @@ interface Restaurant {
   phone: string | null;
 }
 
+type CachedWorkspace = {
+  restaurant: Restaurant;
+  roleName: string;
+  isOwner: boolean;
+  allowedSections: string[];
+  permissionCodes: string[];
+  operationalMode: "modern" | "conventional";
+};
+
 interface MenuManagementProps {
   restaurantId: string;
   permissionCodes: string[];
@@ -45,7 +56,7 @@ interface MenuManagementProps {
 const MenuManagement = ({ restaurantId, permissionCodes, isOwner }: MenuManagementProps) => {
   const [tab, setTab] = useState(0);
   const canViewPackaging = isOwner || permissionCodes.includes("menu.packaging.view") || permissionCodes.includes("menu.packaging.create") || permissionCodes.includes("menu.packaging.update");
-  const tabs = [{ value: 0, label: "Produk" }, { value: 1, label: "Kategori" }, { value: 2, label: "Add-on" }, ...(canViewPackaging ? [{ value: 3, label: "Kemasan" }] : [])];
+  const tabs = [{ value: 0, label: "Produk" }, { value: 2, label: "Add-on" }, ...(canViewPackaging ? [{ value: 3, label: "Kemasan" }] : []), { value: 1, label: "Kategori" }];
 
   return (
     <Box>
@@ -97,6 +108,26 @@ const RestaurantDashboardPage = () => {
       setIsSuspended(false);
       setOperationalMode("modern");
 
+      const restoreWorkspace = async () => {
+        if (!user?.id) return false;
+        const cached = await getOfflineCatalog<CachedWorkspace>(user.id, `workspace:${restaurantIdentifier}`).catch(() => null);
+        if (!cached) return false;
+        setRestaurant(cached.data.restaurant);
+        setRoleName(cached.data.roleName);
+        setIsRestaurantOwner(cached.data.isOwner);
+        setAllowedSections(cached.data.allowedSections);
+        setPermissionCodes(cached.data.permissionCodes);
+        setOperationalMode(cached.data.operationalMode);
+        setErrorMessage("");
+        setAccessError("");
+        return true;
+      };
+
+      if (!navigator.onLine && await restoreWorkspace()) {
+        if (active) setLoading(false);
+        return;
+      }
+
       const restaurantQuery = supabase
         .from("restaurants")
         .select("id, slug, name, owner_id, address, city, phone");
@@ -107,6 +138,10 @@ const RestaurantDashboardPage = () => {
       if (!active) return;
 
       if (error || !data) {
+        if (isOfflineNetworkError(error) && await restoreWorkspace()) {
+          if (active) setLoading(false);
+          return;
+        }
         if (user?.id && legacyRestaurantId) {
           const { data: membership } = await supabase
             .from("restaurant_members")
@@ -212,13 +247,31 @@ const RestaurantDashboardPage = () => {
 
           if (active) {
             const codes = [...permissionCodes];
+            const sections = getAllowedRestaurantSections(new Set(codes), isOwner);
+            const allowed = nextOperationalMode === "conventional" ? sections.filter((item) => item !== "dapur") : sections;
             setRoleName(nextRoleName);
             setPermissionCodes(codes);
             setIsRestaurantOwner(isOwner);
-            const sections = getAllowedRestaurantSections(new Set(codes), isOwner);
-            setAllowedSections(nextOperationalMode === "conventional" ? sections.filter((item) => item !== "dapur") : sections);
+            setAllowedSections(allowed);
+            const cachedWorkspace: CachedWorkspace = {
+              restaurant: data,
+              roleName: nextRoleName,
+              isOwner,
+              allowedSections: allowed,
+              permissionCodes: codes,
+              operationalMode: nextOperationalMode,
+            };
+            await Promise.all([
+              saveOfflineCatalog(user?.id ?? "", `workspace:${restaurantSlug ?? legacyRestaurantId}`, cachedWorkspace),
+              saveOfflineCatalog(user?.id ?? "", `workspace:${data.slug}`, cachedWorkspace),
+              saveOfflineCatalog(user?.id ?? "", `workspace:${data.id}`, cachedWorkspace),
+            ]).catch(() => undefined);
           }
-        } catch {
+        } catch (error) {
+          if (isOfflineNetworkError(error as { code?: string | null; message?: string }) && await restoreWorkspace()) {
+            if (active) setLoading(false);
+            return;
+          }
           if (active) {
             setAllowedSections([]);
             setPermissionCodes([]);
@@ -299,6 +352,13 @@ const RestaurantDashboardPage = () => {
       isOwner={isRestaurantOwner}
       allowedSections={allowedSections}
     >
+      <Suspense
+        fallback={
+          <Box sx={{ minHeight: 240, display: "grid", placeItems: "center" }}>
+            <CircularProgress size={28} />
+          </Box>
+        }
+      >
       {allowedSections.length === 0 ? (
         <Alert severity={accessError ? "error" : "info"}>
           {accessError ||
@@ -364,6 +424,7 @@ const RestaurantDashboardPage = () => {
             description="Modul yang kamu cari belum tersedia."
           />
         )}
+      </Suspense>
     </RestaurantLayout>
   );
 };

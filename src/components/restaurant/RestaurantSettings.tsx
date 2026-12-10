@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { Alert, Avatar, Box, Button, Card, CardContent, CircularProgress, MenuItem, Stack, TextField, Typography } from "@mui/material";
+import { Avatar, Box, Button, Card, CardContent, CircularProgress, MenuItem, Stack, TextField, Typography } from "@mui/material";
 import { supabase } from "../../lib/supabase";
 import RestaurantTabs from "./RestaurantTabs";
 import SettingsOutlinedIcon from "@mui/icons-material/SettingsOutlined";
+import FeedbackSnackbar from "../common/FeedbackSnackbar";
 
 type Restaurant = { id: string; name: string; phone: string | null; address: string | null; city: string | null };
 type Settings = { timezone: string; order_number_prefix: string; operational_mode: "modern" | "conventional" };
@@ -71,7 +72,7 @@ const RestaurantSettings = ({ restaurantId, isOwner, canViewSettings, canManageS
         <Button variant="contained" onClick={() => void save()} disabled={saving || (!isOwner && !canManageSettings && !canManageOperationalMode) || (activeSection === "profile" && isOwner && !restaurant?.name.trim())} sx={{ minHeight: 42, whiteSpace: "nowrap", ml: { xs: "auto", sm: 0 } }}>{saving ? "Menyimpan…" : "Simpan pengaturan"}</Button>
       </Stack>
     </Card>
-    {notice && <Alert severity={notice.severity} onClose={() => setNotice(null)} sx={{ mb: 2, borderRadius: 2.5 }}>{notice.text}</Alert>}
+    <FeedbackSnackbar open={Boolean(notice)} severity={notice?.severity} message={notice?.text} onClose={() => setNotice(null)} />
     <Card elevation={0} sx={{ border: "1px solid #eee7df", borderRadius: 3 }}><CardContent sx={{ p: { xs: 2, md: 3 } }}>
       {activeSection === "profile" ? <Box><Typography variant="h6" sx={{ fontWeight: 850, mb: 1.5 }}>Informasi restoran</Typography><Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "repeat(2,minmax(0,1fr))" }, gap: 2 }}><TextField disabled={!isOwner} label="Nama restoran" value={restaurant?.name ?? ""} onChange={(event) => restaurant && setRestaurant({ ...restaurant, name: event.target.value })} /><TextField disabled={!isOwner} label="Nomor telepon" value={restaurant?.phone ?? ""} onChange={(event) => restaurant && setRestaurant({ ...restaurant, phone: event.target.value })} /><TextField disabled={!isOwner} label="Alamat" value={restaurant?.address ?? ""} onChange={(event) => restaurant && setRestaurant({ ...restaurant, address: event.target.value })} /><TextField disabled={!isOwner} label="Kota" value={restaurant?.city ?? ""} onChange={(event) => restaurant && setRestaurant({ ...restaurant, city: event.target.value })} /></Box></Box> : <Box><Typography variant="h6" sx={{ fontWeight: 850, mb: 1.5 }}>Pengaturan operasional</Typography><Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "repeat(2,minmax(0,1fr))" }, gap: 2 }}><TextField disabled={!canManageOperationalMode} select label="Mode operasional" value={settings.operational_mode} helperText={settings.operational_mode === "conventional" ? "Order dicetak otomatis dan menu Dapur disembunyikan." : "Gunakan alur status pesanan dan Kitchen Display."} onChange={(event) => setSettings({ ...settings, operational_mode: event.target.value as Settings["operational_mode"] })}><MenuItem value="conventional">Konvensional</MenuItem><MenuItem value="modern">Modern</MenuItem></TextField><TextField disabled={!canManageSettings} label="Zona waktu" value={settings.timezone} helperText="Contoh: Asia/Jakarta" onChange={(event) => setSettings({ ...settings, timezone: event.target.value })} /><TextField disabled={!canManageSettings} label="Awalan nomor pesanan" value={settings.order_number_prefix} onChange={(event) => setSettings({ ...settings, order_number_prefix: event.target.value.toUpperCase() })} /></Box><Typography variant="body2" color="text.secondary" sx={{ mt: 1.25 }}>Aturan meja dan pemesanan QR kini dikelola pada menu Meja.</Typography></Box>}
     </CardContent></Card>

@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import {
-  Alert,
   Avatar,
   Box,
   Button,
@@ -14,7 +13,6 @@ import {
   DialogTitle,
   IconButton,
   Paper,
-  Snackbar,
   Stack,
   Switch,
   Table,
@@ -26,6 +24,7 @@ import {
   TextField,
   Typography,
 } from "@mui/material";
+import FeedbackSnackbar from "../common/FeedbackSnackbar";
 import { Add, CategoryRounded, CheckCircleRounded, DeleteOutlined, EditOutlined } from "@mui/icons-material";
 
 import { supabase } from "../../lib/supabase";
@@ -197,7 +196,6 @@ const MenuCategories = ({ restaurantId }: MenuCategoriesProps) => {
       <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "repeat(2,minmax(0,1fr))" }, gap: 1.25, mb: 2 }}>
         {[{ label: "Total kategori", value: categories.length, icon: <CategoryRounded />, color: "#a64b0b", bg: "#fbf0e4" }, { label: "Kategori aktif", value: categories.filter((category) => category.is_active).length, icon: <CheckCircleRounded />, color: "#347653", bg: "#eaf5ef" }].map((stat) => <Card key={stat.label} elevation={0} sx={{ border: "1px solid #eee7df", borderRadius: 2.75 }}><CardContent sx={{ display: "flex", alignItems: "center", gap: 1.5, p: 1.75, "&:last-child": { pb: 1.75 } }}><Avatar variant="rounded" sx={{ width: 44, height: 44, borderRadius: 2, bgcolor: stat.bg, color: stat.color }}>{stat.icon}</Avatar><Box><Typography variant="h5" sx={{ fontWeight: 900, lineHeight: 1.1 }}>{stat.value}</Typography><Typography variant="body2" color="text.secondary">{stat.label}</Typography></Box></CardContent></Card>)}
       </Box>
-      {notification?.severity === "error" && <Alert severity="error" sx={{ mb: 2 }}>{notification.message}</Alert>}
       {loading ? <Box sx={{ py: 9, display: "grid", placeItems: "center" }}><CircularProgress /></Box> : categories.length === 0 ? <Paper elevation={0} sx={{ p: 6, textAlign: "center", border: "1px dashed #decfbe", borderRadius: 3 }}><Avatar sx={{ width: 60, height: 60, mx: "auto", mb: 1.5, bgcolor: "#fbf0e4", color: "#a64b0b" }}><CategoryRounded /></Avatar><Typography variant="h6" sx={{ fontWeight: 800 }}>Belum ada kategori menu</Typography><Typography color="text.secondary" sx={{ mt: .5, mb: 2 }}>Buat kategori untuk merapikan katalog produk.</Typography><Button variant="contained" startIcon={<Add />} onClick={openCreateDialog}>Tambah Kategori</Button></Paper> : <TableContainer component={Paper} elevation={0} sx={{ border: "1px solid #eee7df", borderRadius: 2.75, overflow: "auto" }}><Table sx={{ minWidth: 680 }}><TableHead sx={{ bgcolor: "#faf8f5" }}><TableRow><TableCell sx={{ fontWeight: 850 }}>Kategori</TableCell><TableCell sx={{ fontWeight: 850 }}>Deskripsi</TableCell><TableCell sx={{ fontWeight: 850 }}>Status</TableCell><TableCell align="right" sx={{ fontWeight: 850 }}>Tindakan</TableCell></TableRow></TableHead><TableBody>{pagedCategories.map((category) => <TableRow key={category.id} hover sx={{ "&:last-child td": { borderBottom: 0 } }}><TableCell><Stack direction="row" spacing={1.25} sx={{ alignItems: "center" }}><Avatar variant="rounded" sx={{ width: 40, height: 40, borderRadius: 2, bgcolor: "#fbf0e4", color: "#a64b0b" }}><CategoryRounded fontSize="small" /></Avatar><Typography sx={{ fontWeight: 800 }}>{category.name}</Typography></Stack></TableCell><TableCell sx={{ color: "text.secondary" }}>{category.description || "—"}</TableCell><TableCell><Stack direction="row" spacing={.75} sx={{ alignItems: "center" }}><Chip size="small" label={category.is_active ? "Aktif" : "Nonaktif"} color={category.is_active ? "success" : "default"} sx={{ height: 22, fontWeight: 750 }} /><Switch size="small" checked={category.is_active} onChange={() => void handleToggleStatus(category)} /></Stack></TableCell><TableCell align="right"><IconButton size="medium" color="primary" onClick={() => openEditDialog(category)} aria-label="Edit kategori" sx={{ width: 42, height: 42 }}><EditOutlined /></IconButton><IconButton size="medium" color="error" onClick={() => setDeleteTarget(category)} aria-label="Hapus kategori" sx={{ width: 42, height: 42 }}><DeleteOutlined /></IconButton></TableCell></TableRow>)}</TableBody></Table></TableContainer>}{pagination}
       <Dialog
         open={dialogOpen}
@@ -214,6 +212,8 @@ const MenuCategories = ({ restaurantId }: MenuCategoriesProps) => {
           <Stack spacing={2} sx={{ pt: 2.25 }}>
             <TextField
               label="Nama Kategori"
+              placeholder="Contoh: Makanan"
+              helperText="Contoh nama kategori: Makanan, Minuman, Dessert, atau Menu Paket."
               value={categoryName}
               onChange={(event) => setCategoryName(event.target.value)}
               fullWidth
@@ -262,20 +262,7 @@ const MenuCategories = ({ restaurantId }: MenuCategoriesProps) => {
         </DialogActions>
       </Dialog>
 
-      <Snackbar
-        open={Boolean(notification)}
-        autoHideDuration={4000}
-        onClose={() => setNotification(null)}
-        anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
-      >
-        <Alert
-          severity={notification?.severity ?? "success"}
-          onClose={() => setNotification(null)}
-          variant="filled"
-        >
-          {notification?.message}
-        </Alert>
-      </Snackbar>
+      <FeedbackSnackbar open={Boolean(notification)} severity={notification?.severity} message={notification?.message} onClose={() => setNotification(null)} />
     </Box>
   );
 };

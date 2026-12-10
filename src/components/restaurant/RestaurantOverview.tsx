@@ -28,6 +28,7 @@ import TrendingUpRoundedIcon from "@mui/icons-material/TrendingUpRounded";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { supabase } from "../../lib/supabase";
+import FeedbackSnackbar from "../common/FeedbackSnackbar";
 
 type DailySale = { date: string; orders: number; sales: number };
 type TopProduct = { name: string; sku: string | null; quantity: number; orders: number; sales: number; costed_sales: number; gross_profit: number; cost_coverage: number };
@@ -307,7 +308,7 @@ const RestaurantOverview = ({ restaurantId, canViewInventory, canViewOrders, can
       <Card elevation={0} sx={{ overflow: "hidden", border: "1px solid #eadfd3", borderRadius: 4, background: "radial-gradient(circle at 88% 8%, rgba(240,179,111,.28), transparent 27%), linear-gradient(115deg,#fffdf9 0%,#fff4e7 100%)" }}>
         <CardContent sx={{ p: { xs: 2.25, sm: 3, lg: 3.5 } }}><Stack direction={{ xs: "column", sm: "row" }} spacing={2} sx={{ alignItems: { sm: "center" }, justifyContent: "space-between" }}><Box><Chip size="small" icon={<RestaurantMenuRoundedIcon />} label="PUSAT INFORMASI BISNIS" sx={{ mb: 1.1, bgcolor: "#faead9", color: "#914509", fontWeight: 850, "& .MuiChip-icon": { color: "#a64b0b" } }} /><Typography variant="h4" sx={{ fontWeight: 900, letterSpacing: "-.035em", color: "#202b38", fontSize: { xs: "1.65rem", md: "2.1rem" } }}>Ringkasan restoran</Typography><Typography sx={{ mt: .55, color: "#685f55" }}>{dateLabel} · Angka penjualan memakai tanggal operasional restoran.</Typography></Box><Stack direction="row" spacing={1} sx={{ alignItems: "center" }}><Chip icon={<AutorenewRoundedIcon />} label={refreshing ? "Memperbarui" : "Live · perbarui otomatis"} sx={{ bgcolor: "#eef7f1", color: "#28744f", fontWeight: 750, "& .MuiChip-icon": { color: "#28744f" } }} /><IconButton aria-label="Perbarui ringkasan" onClick={() => void refresh()} disabled={refreshing} sx={{ width: 42, height: 42, bgcolor: "#fff", border: "1px solid #eadfd3" }}>{refreshing ? <CircularProgress size={19} /> : <AutorenewRoundedIcon fontSize="small" />}</IconButton></Stack></Stack></CardContent>
       </Card>
-      {error && <Alert severity="warning">{error}</Alert>}
+      <FeedbackSnackbar open={Boolean(error)} severity="warning" message={error} onClose={() => setError("")} />
       <Box sx={{ display: "flex", gap: .75, overflowX: "auto", p: .65, border: "1px solid #eee7df", borderRadius: 2.75, bgcolor: "#fff", alignSelf: "flex-start", maxWidth: "100%" }} role="tablist" aria-label="Bagian ringkasan">
         {tabs.map((tab) => <Button key={tab.value} role="tab" aria-selected={dashboardTab === tab.value} onClick={() => setDashboardTab(tab.value)} sx={{ minWidth: "max-content", px: 1.8, borderRadius: 2, fontWeight: 800, color: dashboardTab === tab.value ? "#fff" : "#655b50", bgcolor: dashboardTab === tab.value ? "#a64b0b" : "transparent", "&:hover": { bgcolor: dashboardTab === tab.value ? "#8f410d" : "#fff8ef" } }}>{tab.label}</Button>)}
       </Box>

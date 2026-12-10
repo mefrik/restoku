@@ -21,7 +21,16 @@ import { useAuth } from "../../contexts/AuthContext";
 import AccessTimeRoundedIcon from "@mui/icons-material/AccessTimeRounded";
 import ChevronLeftRoundedIcon from "@mui/icons-material/ChevronLeftRounded";
 import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
+import CloudDoneOutlinedIcon from "@mui/icons-material/CloudDoneOutlined";
+import CloudOffOutlinedIcon from "@mui/icons-material/CloudOffOutlined";
+import CloudQueueOutlinedIcon from "@mui/icons-material/CloudQueueOutlined";
+import SyncRoundedIcon from "@mui/icons-material/SyncRounded";
 import { supabase } from "../../lib/supabase";
+import {
+  emptyOfflineSyncStatus,
+  OFFLINE_SYNC_STATUS_EVENT,
+  type OfflineSyncStatus,
+} from "../../lib/offlineStatus";
 
 interface RestaurantLayoutProps {
   restaurantSlug: string;
@@ -60,11 +69,31 @@ const RestaurantLayout = ({
   const [mobileOpen, setMobileOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [now, setNow] = useState(() => new Date());
+  const [isOnline, setIsOnline] = useState(
+    () => typeof navigator === "undefined" || navigator.onLine,
+  );
+  const [syncStatus, setSyncStatus] = useState<OfflineSyncStatus>(
+    emptyOfflineSyncStatus,
+  );
   const [logoutError,setLogoutError]=useState("");
   const { user } = useAuth();
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 1_000);
     return () => window.clearInterval(timer);
+  }, []);
+  useEffect(() => {
+    const updateOnlineStatus = () => setIsOnline(navigator.onLine);
+    const updateSyncStatus = (event: Event) => {
+      setSyncStatus((event as CustomEvent<OfflineSyncStatus>).detail);
+    };
+    window.addEventListener("online", updateOnlineStatus);
+    window.addEventListener("offline", updateOnlineStatus);
+    window.addEventListener(OFFLINE_SYNC_STATUS_EVENT, updateSyncStatus);
+    return () => {
+      window.removeEventListener("online", updateOnlineStatus);
+      window.removeEventListener("offline", updateOnlineStatus);
+      window.removeEventListener(OFFLINE_SYNC_STATUS_EVENT, updateSyncStatus);
+    };
   }, []);
   const metadata = user?.user_metadata ?? {};
   const displayName = [metadata.full_name, metadata.name, metadata.display_name].find(
@@ -77,6 +106,38 @@ const RestaurantLayout = ({
     weekday: "short", day: "numeric", month: "short", year: "numeric",
     hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false,
   }).format(now);
+  const syncLabel = !isOnline
+    ? syncStatus.pendingCount > 0
+      ? `Offline · ${syncStatus.pendingCount} antrean`
+      : "Offline"
+    : syncStatus.syncing
+      ? `Sinkronisasi · ${syncStatus.pendingCount}`
+      : syncStatus.attentionCount > 0
+        ? `${syncStatus.attentionCount} perlu ditinjau`
+        : syncStatus.pendingCount > 0
+          ? `${syncStatus.pendingCount} menunggu sync`
+          : "Terhubung";
+  const syncIcon = !isOnline
+    ? <CloudOffOutlinedIcon />
+    : syncStatus.syncing
+      ? <SyncRoundedIcon />
+      : syncStatus.pendingCount > 0 || syncStatus.attentionCount > 0
+        ? <CloudQueueOutlinedIcon />
+        : <CloudDoneOutlinedIcon />;
+  const syncTone = !isOnline
+    ? { color: "#9A3412", bgcolor: "#FFF1E8", borderColor: "#F3C9B3" }
+    : syncStatus.syncing
+      ? { color: "#1D4ED8", bgcolor: "#EFF6FF", borderColor: "#BFDBFE" }
+      : syncStatus.pendingCount > 0 || syncStatus.attentionCount > 0
+        ? { color: "#92400E", bgcolor: "#FFFBEB", borderColor: "#FDE68A" }
+        : { color: "#356A49", bgcolor: "#EDF5EE", borderColor: "#DCEBDD" };
+  const syncTooltip = syncStatus.lastSyncedAt && isOnline && syncStatus.pendingCount === 0
+    ? `Terakhir sinkron ${new Intl.DateTimeFormat("id-ID", { hour: "2-digit", minute: "2-digit" }).format(new Date(syncStatus.lastSyncedAt))}`
+    : syncStatus.attentionCount > 0
+      ? "Ada transaksi yang perlu ditinjau sebelum dapat disinkronkan."
+      : isOnline
+        ? "Koneksi internet aktif."
+        : "Koneksi internet terputus. Transaksi kasir yang sudah diantrekan menunggu sinkronisasi.";
   const visiblePrimaryItems = primaryItems.filter((item) =>
     allowedSections.includes(item.path),
   );
@@ -176,6 +237,25 @@ const RestaurantLayout = ({
             <AccessTimeRoundedIcon sx={{ fontSize: 18, color: "#A45B2A" }} />
             <Typography sx={{ color: "#594A3E", fontWeight: 700, fontSize: 12, whiteSpace: "nowrap" }}>{dateTime}</Typography>
           </Box>
+          <Tooltip title={syncTooltip}>
+            <Chip
+              icon={syncIcon}
+              label={isMobile
+                ? !isOnline ? "Offline" : syncStatus.syncing ? "Sync…" : syncStatus.pendingCount ? `${syncStatus.pendingCount} antrean` : "Online"
+                : syncLabel}
+              size="small"
+              aria-live="polite"
+              sx={{
+                flexShrink: 0,
+                height: 34,
+                borderRadius: 2.5,
+                fontWeight: 750,
+                border: "1px solid",
+                ...syncTone,
+                "& .MuiChip-icon": { color: "inherit", fontSize: 17 },
+              }}
+            />
+          </Tooltip>
           <Chip label="Restoran aktif" size="small" sx={{ display: { xs: "none", sm: "inline-flex" }, color: "#356A49", bgcolor: "#EDF5EE", border: "1px solid #DCEBDD", fontWeight: 750, borderRadius: 2.5, height: 34, px: .4 }} />
           <Box sx={{ display: "flex", alignItems: "center", gap: 1.1, pl: { xs: 0, sm: 1.5 }, ml: { xs: 0, sm: .2 }, borderLeft: { xs: "none", sm: "1px solid #E8E3DD" } }}>
             <Avatar src={avatarUrl} alt={displayName} sx={{ width: 40, height: 40, bgcolor: "#F5E6D8", color: "#A75B26", fontSize: 14, fontWeight: 800, border: "2px solid #fff", boxShadow: "0 0 0 1px #EAD8C8" }}>{displayName.trim().charAt(0).toUpperCase() || "U"}</Avatar>

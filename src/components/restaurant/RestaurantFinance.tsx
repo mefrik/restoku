@@ -14,6 +14,7 @@ import RestaurantTabs from "./RestaurantTabs";
 import { supabase } from "../../lib/supabase";
 import { useAuth } from "../../contexts/AuthContext";
 import { useListPagination } from "../common/useListPagination";
+import FeedbackSnackbar from "../common/FeedbackSnackbar";
 type Settings = {
     receipt_header: string | null;
     receipt_footer: string | null;
@@ -222,7 +223,7 @@ export default function RestaurantFinance({ restaurantId }: {
     </Box>        {tab === "receipt" && <Button variant="contained" onClick={() => void saveReceipt()} disabled={saving} sx={{ minHeight: 42, whiteSpace: "nowrap", ml: { xs: "auto", sm: 0 } }}>{saving ? "Menyimpan..." : "Simpan pengaturan"}</Button>}        {tab === "tax" && <Stack direction="row" spacing={1} sx={{ ml: { xs: "auto", sm: 0 } }}>
         <Button variant="outlined" startIcon={<AddRoundedIcon />} onClick={() => openForm("charge")}>Tambah layanan</Button>
         <Button variant="contained" startIcon={<AddRoundedIcon />} onClick={() => openForm("tax")}>Tambah pajak</Button>
-    </Stack>}        {tab === "reasons" && <Button variant="contained" startIcon={<AddRoundedIcon />} onClick={() => openReasonForm()} sx={{ minHeight: 42, whiteSpace: "nowrap", ml: { xs: "auto", sm: 0 } }}>Tambah alasan</Button>}      </Stack>    </Card>    {notice && <Alert severity={notice.severity} onClose={() => setNotice(null)} sx={{ mb: 2 }}>{notice.text}</Alert>}    {tab === "receipt" && <Card elevation={0} sx={{ border: "1px solid #eee7df", borderRadius: 3 }}>
+    </Stack>}        {tab === "reasons" && <Button variant="contained" startIcon={<AddRoundedIcon />} onClick={() => openReasonForm()} sx={{ minHeight: 42, whiteSpace: "nowrap", ml: { xs: "auto", sm: 0 } }}>Tambah alasan</Button>}      </Stack>    </Card>    <FeedbackSnackbar open={Boolean(notice)} severity={notice?.severity} message={notice?.text} onClose={() => setNotice(null)} />    {tab === "receipt" && <Card elevation={0} sx={{ border: "1px solid #eee7df", borderRadius: 3 }}>
         <CardContent sx={{ p: { xs: 2, md: 3 } }}>      <Typography variant="h6" sx={{ fontWeight: 850, mb: 2 }}>Pengaturan struk</Typography>
         <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", lg: "minmax(0, 1fr) minmax(320px, .8fr)" }, gap: 2.5, alignItems: "start" }}>      <Stack spacing={2.25}>        <Card variant="outlined" sx={{ p: 2, borderRadius: 2.5, bgcolor: "#fffcf8" }}>
         <Stack direction={{ xs: "column", sm: "row" }} spacing={2} sx={{ alignItems: { sm: "center" } }}>          <Box sx={{ width: 112, height: 92, borderRadius: 2, bgcolor: "#f4ede5", display: "grid", placeItems: "center", overflow: "hidden" }}>{file ? <Box component="img" src={URL.createObjectURL(file)} alt="Preview foto struk" sx={{ width: "100%", height: "100%", objectFit: "contain" }}/> : settings.receipt_image_url ? <Box component="img" src={settings.receipt_image_url} alt="Foto struk" sx={{ width: "100%", height: "100%", objectFit: "contain" }}/> : <ReceiptLongRoundedIcon sx={{ color: "#a64b0b", fontSize: 35 }}/>}</Box>          <Box sx={{ flex: 1 }}>

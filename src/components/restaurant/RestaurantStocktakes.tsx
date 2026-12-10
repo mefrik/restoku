@@ -8,11 +8,12 @@ import FactCheckOutlinedIcon from "@mui/icons-material/FactCheckOutlined";
 import PendingActionsOutlinedIcon from "@mui/icons-material/PendingActionsOutlined";
 import { useListPagination } from "../common/useListPagination";
 import { supabase } from "../../lib/supabase";
+import FeedbackSnackbar from "../common/FeedbackSnackbar";
 
 type Stocktake = { id: string; stocktake_number: string; title: string; description: string | null; status: string; created_at: string; completed_at: string | null };
 type StocktakeLine = { id: string; stocktake_id: string; inventory_item_id: string; system_quantity: number; counted_quantity: number | null; notes: string | null; item?: { name: string; symbol: string } };
 
-const RestaurantStocktakes = ({ restaurantId, canView, canCreate, canComplete, createRequest = 0, compactHeader = false }: { restaurantId: string; canView: boolean; canCreate: boolean; canComplete: boolean; createRequest?: number; compactHeader?: boolean }) => {
+const RestaurantStocktakes = ({ restaurantId, canView, canCreate, canComplete, hasInventory = true, createRequest = 0, compactHeader = false }: { restaurantId: string; canView: boolean; canCreate: boolean; canComplete: boolean; hasInventory?: boolean; createRequest?: number; compactHeader?: boolean }) => {
   const [sessions, setSessions] = useState<Stocktake[]>([]);
   const { pageItems: pagedSessions, controls: sessionsPagination } = useListPagination(sessions);
   const [lines, setLines] = useState<StocktakeLine[]>([]);
@@ -34,7 +35,7 @@ const RestaurantStocktakes = ({ restaurantId, canView, canCreate, canComplete, c
     setLoading(false);
   }, [restaurantId, canView]);
   useEffect(() => { void loadSessions(); }, [loadSessions]);
-  useEffect(() => { if (createRequest > 0 && canCreate) setDialog(true); }, [createRequest, canCreate]);
+  useEffect(() => { if (createRequest > 0 && canCreate && hasInventory) setDialog(true); }, [createRequest, canCreate, hasInventory]);
 
   const openSession = async (session: Stocktake) => {
     setActive(session); setError(""); setLines([]);
@@ -79,10 +80,11 @@ const RestaurantStocktakes = ({ restaurantId, canView, canCreate, canComplete, c
 
   const allCounted = useMemo(() => lines.length > 0 && lines.every((line) => line.counted_quantity !== null), [lines]);
   return <Stack spacing={2}>
-    {error && <Alert severity="error" onClose={() => setError("")}>{error}</Alert>}{notice && <Alert severity="success" onClose={() => setNotice("")}>{notice}</Alert>}
+    <FeedbackSnackbar open={Boolean(error || notice)} severity={error ? "error" : "success"} message={error || notice} onClose={() => { setError(""); setNotice(""); }} />
+    {!hasInventory && <Alert severity="info" sx={{ borderRadius: 2.5 }}>Tambahkan stok terlebih dahulu sebelum membuat stok opname.</Alert>}
     <Card elevation={0} sx={{ border: "1px solid #e5ebf2", borderRadius: 3, overflow: "hidden" }}>
       <CardContent sx={{ p: { xs: 1.75, sm: 2.5 } }}>
-        {!compactHeader&&<Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} sx={{ justifyContent: "space-between", alignItems: { sm: "center" }, mb: 2 }}><Box><Typography variant="h6" sx={{ fontWeight: 850 }}>Riwayat stok opname</Typography><Typography variant="body2" color="text.secondary">Lihat sesi, lanjutkan penghitungan, atau periksa hasil opname yang sudah selesai.</Typography></Box>{canCreate && <Button variant="contained" startIcon={<AddRoundedIcon />} onClick={() => setDialog(true)} sx={{ borderRadius: 2.25, minHeight: 42, bgcolor: "#a64b0b", fontWeight: 800, "&:hover": { bgcolor: "#883d0a" } }}>Mulai stok opname</Button>}</Stack>}
+        {!compactHeader&&<Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} sx={{ justifyContent: "space-between", alignItems: { sm: "center" }, mb: 2 }}><Box><Typography variant="h6" sx={{ fontWeight: 850 }}>Riwayat stok opname</Typography><Typography variant="body2" color="text.secondary">Lihat sesi, lanjutkan penghitungan, atau periksa hasil opname yang sudah selesai.</Typography></Box>{canCreate && <Button variant="contained" startIcon={<AddRoundedIcon />} onClick={() => setDialog(true)} disabled={!hasInventory} sx={{ borderRadius: 2.25, minHeight: 42, bgcolor: "#a64b0b", fontWeight: 800, "&:hover": { bgcolor: "#883d0a" } }}>Mulai stok opname</Button>}</Stack>}
         {loading ? <Box sx={{ py: 6, display: "grid", placeItems: "center" }}><CircularProgress /></Box> : !sessions.length ? <Box sx={{ py: 5, textAlign: "center" }}><Typography sx={{ fontWeight: 800 }}>Belum ada sesi stok opname</Typography><Typography variant="body2" color="text.secondary" sx={{ mt: .5 }}>Buat sesi untuk membandingkan saldo sistem dengan jumlah fisik.</Typography></Box> : <TableContainer sx={{ border: "1px solid #eee7df", borderRadius: 2.5 }}><Table sx={{ minWidth: 760 }}><TableHead><TableRow sx={{ bgcolor: "#faf8f5" }}><TableCell sx={{ fontWeight: 850 }}>Sesi</TableCell><TableCell sx={{ fontWeight: 850 }}>Dibuat</TableCell><TableCell sx={{ fontWeight: 850 }}>Status</TableCell><TableCell align="right" sx={{ fontWeight: 850, width: 160 }}>Tindakan</TableCell></TableRow></TableHead><TableBody>{pagedSessions.map((session) => { const inProgress = session.status === "in_progress"; return <TableRow key={session.id} hover sx={{ "&:last-child td": { borderBottom: 0 } }}><TableCell sx={{ py: 1.6 }}><Typography sx={{ fontWeight: 850 }}>{session.title}</Typography><Typography variant="caption" color="text.secondary">{session.stocktake_number}{session.description ? ` · ${session.description}` : ""}</Typography></TableCell><TableCell><Typography variant="body2" sx={{ fontWeight: 650 }}>{new Date(session.created_at).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" })}</Typography><Typography variant="caption" color="text.secondary">{new Date(session.created_at).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })}</Typography></TableCell><TableCell><Chip size="small" label={inProgress ? "Berjalan" : session.status === "completed" ? "Selesai" : session.status} color={session.status === "completed" ? "success" : inProgress ? "warning" : "default"} sx={{ fontWeight: 750 }} /></TableCell><TableCell align="right"><Button size="small" variant={inProgress ? "contained" : "outlined"} color={inProgress ? "primary" : "inherit"} startIcon={inProgress ? <PlayArrowRoundedIcon /> : <VisibilityOutlinedIcon />} onClick={() => void openSession(session)} sx={{ borderRadius: 2, whiteSpace: "nowrap", ...(inProgress ? { bgcolor: "#a64b0b", "&:hover": { bgcolor: "#883d0a" } } : { borderColor: "#ded6cd", color: "#51463d" }) }}>{inProgress ? "Lanjutkan" : "Lihat detail"}</Button></TableCell></TableRow>; })}</TableBody></Table></TableContainer>}{sessionsPagination}
       </CardContent>
     </Card>

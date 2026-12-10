@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import FeedbackSnackbar from "../common/FeedbackSnackbar";
 import { closestCenter, DndContext, DragOverlay, KeyboardSensor, PointerSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import {
-  Alert,
   Avatar,
   Box,
   Button,
@@ -319,7 +319,7 @@ const RestaurantKitchen = ({ restaurantId }: { restaurantId: string }) => {
         </CardContent>
       </Card>
 
-      {error && <Alert severity="error" sx={{ mb: 2, borderRadius: 2.5 }}>{error}</Alert>}
+      <FeedbackSnackbar open={Boolean(error)} severity="error" message={error} onClose={() => setError("")} />
       {loading ? (
         <Box sx={{ py: 10, display: "grid", placeItems: "center" }}><CircularProgress sx={{ color: "#a64b0b" }} /></Box>
       ) : (

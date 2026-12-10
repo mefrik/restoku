@@ -13,7 +13,6 @@ import {
   DialogTitle,
   FormControlLabel,
   Paper,
-  Snackbar,
   Step,
   StepLabel,
   Stepper,
@@ -21,6 +20,7 @@ import {
   Typography,
 } from "@mui/material";
 import { supabase } from "../../lib/supabase";
+import FeedbackSnackbar from "../common/FeedbackSnackbar";
 
 interface AddonGroup {
   id: string;
@@ -284,20 +284,7 @@ const MenuItemAddonGroups = ({
         </DialogActions>}
       </PanelWrapper>
 
-      <Snackbar
-        open={Boolean(notification)}
-        autoHideDuration={4000}
-        onClose={() => setNotification(null)}
-        anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
-      >
-        <Alert
-          severity={notification?.severity ?? "success"}
-          variant="filled"
-          onClose={() => setNotification(null)}
-        >
-          {notification?.message}
-        </Alert>
-      </Snackbar>
+      <FeedbackSnackbar open={Boolean(notification)} severity={notification?.severity} message={notification?.message} onClose={() => setNotification(null)} />
     </>
   );
 };

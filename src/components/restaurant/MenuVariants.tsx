@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react"
 import type { ComponentType } from 'react';
 import {
-  Alert,
   Button,
   CircularProgress,
   Dialog,
@@ -26,6 +25,7 @@ import {
 import { Add, CloudUploadRounded, DeleteOutlined, EditOutlined, ImageOutlined, Star, InfoOutlined } from "@mui/icons-material";
 
 import { supabase } from "../../lib/supabase";
+import FeedbackSnackbar from "../common/FeedbackSnackbar";
 import CurrencyTextField from "../common/CurrencyTextField";
 import { nextVariantSku } from "../../lib/sku";
 
@@ -388,11 +388,7 @@ const MenuVariants = ({
       <DialogContent sx={embedded ? { p: "0 !important" } : undefined}>
         {creationStep && <Stepper activeStep={1} sx={{ pt: 1, pb: 2 }}>{["Data menu", "Varian", "Add-on"].map((label) => <Step key={label}><StepLabel>{label}</StepLabel></Step>)}</Stepper>}
         <Stack spacing={embedded ? 2 : 3} sx={{ pt: embedded ? 0 : 1 }}>
-          {error && (
-            <Alert severity="error" onClose={() => setError("")}>
-              {error}
-            </Alert>
-          )}
+          <FeedbackSnackbar open={Boolean(error)} severity="error" message={error} onClose={() => setError("")} />
 
           {!embedded && <Paper variant="outlined" sx={{ p: 2, borderRadius: 2 }}>
             <Typography variant="body2" color="text.secondary">

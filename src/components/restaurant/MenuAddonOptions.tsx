@@ -28,6 +28,7 @@ import {
 } from "@mui/material";
 import { Add, Delete, Edit, TuneRounded } from "@mui/icons-material";
 import { supabase } from "../../lib/supabase";
+import FeedbackSnackbar from "../common/FeedbackSnackbar";
 import CurrencyTextField from "../common/CurrencyTextField";
 import { useListPagination } from "../common/useListPagination";
 
@@ -98,7 +99,7 @@ export default function MenuAddonOptions({
     setError("");
 
     const [optionsResult, inventoryResult, unitsResult] = await Promise.all([
-      supabase.from("menu_addons").select("*").eq("restaurant_id", restaurantId).eq("addon_group_id", group.id).order("sort_order", { ascending: true }).order("name", { ascending: true }),
+      supabase.from("menu_addons").select("*").eq("restaurant_id", restaurantId).eq("addon_group_id", group.id).order("sort_order", { ascending: true }).order("created_at", { ascending: true }).order("name", { ascending: true }),
       supabase.from("inventory_items").select("id, name, stock_unit_id, is_active, is_stock_tracked, item_type").eq("restaurant_id", restaurantId).order("name"),
       supabase.from("inventory_units").select("id, symbol").eq("is_active", true),
     ]);
@@ -193,9 +194,10 @@ export default function MenuAddonOptions({
       is_active: form.is_active,
     };
 
+    const nextSortOrder = options.reduce((maximum, option) => Math.max(maximum, Number(option.sort_order) || 0), -10) + 10;
     const saved = editingOption
       ? await supabase.from("menu_addons").update(payload).eq("id", editingOption.id).eq("restaurant_id", restaurantId).eq("addon_group_id", group.id).select("id").single()
-      : await supabase.from("menu_addons").insert({ ...payload, restaurant_id: restaurantId, addon_group_id: group.id }).select("id").single();
+      : await supabase.from("menu_addons").insert({ ...payload, restaurant_id: restaurantId, addon_group_id: group.id, sort_order: nextSortOrder }).select("id").single();
 
     if (saved.error || !saved.data) {
       setError(saved.error?.message ?? "Add-on gagal disimpan.");
@@ -316,11 +318,7 @@ export default function MenuAddonOptions({
           </Button>
         </Stack>
 
-        {error && !formOpen && !deletingOption && (
-          <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError("")}>
-            {error}
-          </Alert>
-        )}
+        <FeedbackSnackbar open={Boolean(error)} severity="error" message={error} onClose={() => setError("")} />
 
         {loading ? (
           <Box sx={{ py: 5, justifyContent: "center", display: "flex" }}>
@@ -408,12 +406,6 @@ export default function MenuAddonOptions({
 
         <DialogContent>
           <Stack spacing={2} sx={{ mt: 2.25 }}>
-            {error && (
-              <Alert severity="error" onClose={() => setError("")}>
-                {error}
-              </Alert>
-            )}
-
             <TextField
               label="Nama Pilihan"
               placeholder="Contoh: Extra Espresso"
@@ -506,11 +498,6 @@ export default function MenuAddonOptions({
             Tindakan ini tidak dapat dibatalkan.
           </Alert>
 
-          {error && (
-            <Alert severity="error" sx={{ mt: 2 }}>
-              {error}
-            </Alert>
-          )}
         </DialogContent>
 
         <DialogActions>

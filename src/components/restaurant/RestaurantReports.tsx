@@ -1,7 +1,8 @@
 ﻿import { useEffect, useMemo, useState } from "react";
-import { Alert, Box, Button, Card, CardContent, CircularProgress, Divider, MenuItem, Select, Stack, Typography } from "@mui/material";
+import { Box, Button, Card, CardContent, CircularProgress, Divider, MenuItem, Select, Stack, Typography } from "@mui/material";
 import AssessmentOutlinedIcon from "@mui/icons-material/AssessmentOutlined";
 import { supabase } from "../../lib/supabase";
+import FeedbackSnackbar from "../common/FeedbackSnackbar";
 
 type DailySale = { sales_date: string; completed_orders: number; gross_sales: number; discounts: number; taxes: number; service_charges: number; net_sales: number; collected_payments: number; refunds: number };
 type TopItem = { menu_item_id: string; menu_item_name: string; quantity_sold: number; gross_item_sales: number; order_count: number };
@@ -28,7 +29,7 @@ const RestaurantReports = ({ restaurantId }: { restaurantId: string }) => {
   const maxSales = Math.max(1, ...sales.map((day) => Number(day.net_sales)));
   return <Box>
     <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} sx={{ justifyContent: "space-between", alignItems: { sm: "center" }, mb: 3 }}><Stack direction="row" spacing={1}><Select size="small" value={days} onChange={(event) => setDays(Number(event.target.value))}><MenuItem value={7}>7 hari</MenuItem><MenuItem value={30}>30 hari</MenuItem><MenuItem value={90}>90 hari</MenuItem></Select><Button variant="outlined" onClick={() => void load()}>Muat ulang</Button></Stack></Stack>
-    {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+    <FeedbackSnackbar open={Boolean(error)} severity="error" message={error} onClose={() => setError("")} />
     {loading ? <Box sx={{ py: 9, display: "grid", placeItems: "center" }}><CircularProgress /></Box> : <>
       <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "repeat(2, minmax(0, 1fr))", xl: "repeat(4, minmax(0, 1fr))" }, gap: 1.5, mb: 2.5 }}>{[{ label: "Penjualan bersih", value: money(totals.sales) }, { label: "Pesanan selesai", value: totals.orders.toLocaleString("id-ID") }, { label: "Pembayaran masuk", value: money(totals.payments) }, { label: "Pengembalian dana", value: money(totals.refunds) }].map((item) => <Card key={item.label} elevation={0} sx={{ border: "1px solid #e5ebf2", borderRadius: 3 }}><CardContent><Typography variant="body2" color="text.secondary">{item.label}</Typography><Typography variant="h5" sx={{ mt: 1, fontWeight: 850, color: "#17283f" }}>{item.value}</Typography></CardContent></Card>)}</Box>
       <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", lg: "minmax(0, 1.35fr) minmax(320px, .8fr)" }, gap: 2.5 }}>

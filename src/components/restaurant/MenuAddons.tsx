@@ -29,6 +29,7 @@ import {
 import { Add, CategoryRounded, CheckCircleRounded, Delete, Edit, ExpandMore, Tune } from "@mui/icons-material";
 import { supabase } from "../../lib/supabase";
 import MenuAddonOptions from "./MenuAddonOptions";
+import FeedbackSnackbar from "../common/FeedbackSnackbar";
 
 interface AddonGroup {
   id: string;
@@ -224,15 +225,15 @@ export default function MenuAddons({ restaurantId }: MenuAddonsProps) {
       <Paper elevation={0} sx={{ display: "flex", alignItems: "center", gap: 1.5, p: { xs: 1.75, sm: 2.25 }, mb: 2.25, border: "1px solid #eee7df", borderRadius: 3, background: "linear-gradient(115deg,#fffaf3 0%,#f4e4d2 100%)" }}>
         <Avatar sx={{ width: 48, height: 48, bgcolor: "#f8e8d7", color: "#a64b0b" }}><Tune /></Avatar>
         <Box sx={{ flex: 1 }}><Typography variant="h5" sx={{ fontWeight: 850, color: "#29231e" }}>Add-on Menu</Typography><Typography variant="body2" color="text.secondary">Atur pilihan tambahan yang bisa dipilih pelanggan.</Typography></Box>
-        <Button variant="contained" startIcon={<Add />} onClick={() => handleOpen()} sx={{ minHeight: 42, borderRadius: 2.25, px: 2, fontWeight: 800, whiteSpace: "nowrap" }}>Tambah Add-on</Button>
+        <Button variant="contained" startIcon={<Add />} onClick={() => handleOpen()} disabled={loading || !categories.length} sx={{ minHeight: 42, borderRadius: 2.25, px: 2, fontWeight: 800, whiteSpace: "nowrap" }}>Tambah Add-on</Button>
       </Paper>
 
-      <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "repeat(3,minmax(0,1fr))" }, gap: 1.25, mb: 2 }}>
+      {categories.length > 0 && <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "repeat(3,minmax(0,1fr))" }, gap: 1.25, mb: 2 }}>
         {[{ label: "Total add-on", value: groups.length, icon: <Tune />, color: "#a64b0b", bg: "#fbf0e4" }, { label: "Add-on aktif", value: groups.filter((group) => group.is_active).length, icon: <CheckCircleRounded />, color: "#347653", bg: "#eaf5ef" }, { label: "Kategori terkait", value: new Set(groups.map((group) => group.category_id).filter(Boolean)).size, icon: <CategoryRounded />, color: "#3f6981", bg: "#eaf3f8" }].map((stat) => <Card key={stat.label} elevation={0} sx={{ border: "1px solid #eee7df", borderRadius: 2.75 }}><CardContent sx={{ display: "flex", alignItems: "center", gap: 1.5, p: 1.75, "&:last-child": { pb: 1.75 } }}><Avatar variant="rounded" sx={{ width: 44, height: 44, borderRadius: 2, bgcolor: stat.bg, color: stat.color }}>{stat.icon}</Avatar><Box><Typography variant="h5" sx={{ fontWeight: 900, lineHeight: 1.1 }}>{stat.value}</Typography><Typography variant="body2" color="text.secondary">{stat.label}</Typography></Box></CardContent></Card>)}
-      </Box>
+      </Box>}
 
-      {error && !open && !deletingGroup && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError("")}>{error}</Alert>}
-      {loading ? <Box sx={{ py: 9, display: "grid", placeItems: "center" }}><CircularProgress /></Box> : groups.length === 0 ? <Paper elevation={0} sx={{ p: 6, textAlign: "center", border: "1px dashed #decfbe", borderRadius: 3 }}><Avatar sx={{ width: 60, height: 60, mx: "auto", mb: 1.5, bgcolor: "#fbf0e4", color: "#a64b0b" }}><Tune /></Avatar><Typography variant="h6" sx={{ fontWeight: 800 }}>Belum ada add-on</Typography><Typography color="text.secondary" sx={{ mt: .5, mb: 2 }}>Tambahkan add-on seperti Topping, Level Gula, atau Extra.</Typography><Button variant="contained" startIcon={<Add />} onClick={() => handleOpen()}>Tambah Add-on</Button></Paper> : <Stack spacing={3}>{groupedSections.map((section) => <Box key={section.id}><Typography variant="subtitle1" sx={{ fontWeight: 850, mb: 1.25 }}>{section.name}</Typography><Stack spacing={1}>{section.groups.map((group) => <Accordion key={group.id} expanded={selectedGroup?.id === group.id} onChange={(_, expanded) => setSelectedGroup(expanded ? group : null)} elevation={0} sx={{ border: "1px solid #eee7df", borderRadius: "12px !important", overflow: "hidden", "&::before": { display: "none" } }}><AccordionSummary expandIcon={<ExpandMore />} sx={{ px: 2, minHeight: 72, bgcolor: selectedGroup?.id === group.id ? "#fff8ef" : "#fff", "& .MuiAccordionSummary-content": { my: 1.25 } }}><Stack direction="row" sx={{ width: "100%", alignItems: "center", justifyContent: "space-between", gap: 2 }}><Box><Typography sx={{ fontWeight: 850 }}>{group.name}</Typography><Typography variant="body2" color="text.secondary">{group.description || "Pilihan tambahan"} · Pilih {group.min_selections}–{group.max_selections ?? "bebas"}</Typography></Box><Stack direction="row" spacing={1} sx={{ alignItems: "center" }} onClick={(event) => event.stopPropagation()}><Chip size="small" label={group.is_active ? "Aktif" : "Nonaktif"} color={group.is_active ? "success" : "default"} /><Switch size="small" checked={group.is_active} onChange={() => void handleToggleActive(group)} /><IconButton size="medium" color="primary" onClick={() => handleOpen(group)} aria-label="Edit add-on"><Edit /></IconButton><IconButton size="medium" color="error" onClick={() => { setError(""); setDeletingGroup(group); }} aria-label="Hapus add-on"><Delete /></IconButton></Stack></Stack></AccordionSummary><AccordionDetails sx={{ pt: 0, px: 2, pb: 2 }}><MenuAddonOptions open restaurantId={restaurantId} group={group} inline onClose={() => setSelectedGroup(null)} /></AccordionDetails></Accordion>)}</Stack></Box>)}</Stack>}      {/* Modal Tambah / Edit Add-on */}
+      <FeedbackSnackbar open={Boolean(error)} severity="error" message={error} onClose={() => setError("")} />
+      {loading && !categories.length ? <Box sx={{ py: 9, display: "grid", placeItems: "center" }}><CircularProgress /></Box> : !categories.length ? <Alert severity="info">Tambahkan kategori menu terlebih dahulu.</Alert> : groups.length === 0 ? <Paper elevation={0} sx={{ p: 6, textAlign: "center", border: "1px dashed #decfbe", borderRadius: 3 }}><Avatar sx={{ width: 60, height: 60, mx: "auto", mb: 1.5, bgcolor: "#fbf0e4", color: "#a64b0b" }}><Tune /></Avatar><Typography variant="h6" sx={{ fontWeight: 800 }}>Belum ada add-on</Typography><Typography color="text.secondary" sx={{ mt: .5 }}>Tambahkan add-on seperti Topping, Level Gula, atau Extra.</Typography></Paper> : <Stack spacing={3}>{groupedSections.map((section) => <Box key={section.id}><Typography variant="subtitle1" sx={{ fontWeight: 850, mb: 1.25 }}>{section.name}</Typography><Stack spacing={1}>{section.groups.map((group) => <Accordion key={group.id} expanded={selectedGroup?.id === group.id} onChange={(_, expanded) => setSelectedGroup(expanded ? group : null)} elevation={0} sx={{ border: "1px solid #eee7df", borderRadius: "12px !important", overflow: "hidden", "&::before": { display: "none" } }}><AccordionSummary expandIcon={<ExpandMore />} sx={{ px: 2, minHeight: 72, bgcolor: selectedGroup?.id === group.id ? "#fff8ef" : "#fff", "& .MuiAccordionSummary-content": { my: 1.25 } }}><Stack direction="row" sx={{ width: "100%", alignItems: "center", justifyContent: "space-between", gap: 2 }}><Box><Typography sx={{ fontWeight: 850 }}>{group.name}</Typography><Typography variant="body2" color="text.secondary">{group.description || "Pilihan tambahan"} · Pilih {group.min_selections}–{group.max_selections ?? "bebas"}</Typography></Box><Stack direction="row" spacing={1} sx={{ alignItems: "center" }} onClick={(event) => event.stopPropagation()}><Chip size="small" label={group.is_active ? "Aktif" : "Nonaktif"} color={group.is_active ? "success" : "default"} /><Switch size="small" checked={group.is_active} onChange={() => void handleToggleActive(group)} /><IconButton size="medium" color="primary" onClick={() => handleOpen(group)} aria-label="Edit add-on"><Edit /></IconButton><IconButton size="medium" color="error" onClick={() => { setError(""); setDeletingGroup(group); }} aria-label="Hapus add-on"><Delete /></IconButton></Stack></Stack></AccordionSummary><AccordionDetails sx={{ pt: 0, px: 2, pb: 2 }}><MenuAddonOptions open restaurantId={restaurantId} group={group} inline onClose={() => setSelectedGroup(null)} /></AccordionDetails></Accordion>)}</Stack></Box>)}</Stack>}      {/* Modal Tambah / Edit Add-on */}
       <Dialog open={open} onClose={handleClose} fullWidth maxWidth="sm" slotProps={{ paper: { sx: { borderRadius: 3.5, overflow: "hidden" } } }}>
         <DialogTitle component="div" sx={{ p: 2.5, background: "linear-gradient(120deg,#fffaf3 0%,#f4e4d2 100%)", borderBottom: "1px solid #eee7df" }}>
           <Stack direction="row" spacing={1.25} sx={{ alignItems: "center" }}><Avatar variant="rounded" sx={{ bgcolor: "#f8e8d7", color: "#a64b0b", borderRadius: 2 }}><Tune /></Avatar><Box><Typography component="div" variant="h6" sx={{ fontWeight: 900 }}>{editingGroup ? "Edit Add-on" : "Tambah Add-on"}</Typography><Typography variant="body2" color="text.secondary">Atur pilihan tambahan dan kategori menu terkait.</Typography></Box></Stack>
@@ -240,12 +241,6 @@ export default function MenuAddons({ restaurantId }: MenuAddonsProps) {
 
         <DialogContent>
           <Stack spacing={2} sx={{ mt: 2.25 }}>
-            {error && (
-              <Alert severity="error" onClose={() => setError("")}>
-                {error}
-              </Alert>
-            )}
-
             <TextField
               label="Nama Add-on"
               placeholder="Contoh: Topping minuman"
@@ -370,11 +365,6 @@ export default function MenuAddons({ restaurantId }: MenuAddonsProps) {
             oleh produk mungkin tidak dapat dihapus karena relasi database.
           </Alert>
 
-          {error && (
-            <Alert severity="error" sx={{ mt: 2 }}>
-              {error}
-            </Alert>
-          )}
         </DialogContent>
 
         <DialogActions>

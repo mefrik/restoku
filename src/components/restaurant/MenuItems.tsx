@@ -21,7 +21,6 @@ import {
   MenuItem,
   Paper,
   Select,
-  Snackbar,
   Stack,
   Switch,
   Step,
@@ -50,6 +49,7 @@ import RestaurantTabs from "./RestaurantTabs";
 import MenuInventorySettings from "./MenuInventorySettings";
 import { useListPagination } from "../common/useListPagination";
 import { generateSkuPrefix, makeMenuSku, nextVariantSku } from "../../lib/sku";
+import FeedbackSnackbar from "../common/FeedbackSnackbar";
 
 interface MenuCategory {
   id: string;
@@ -92,6 +92,7 @@ interface MenuItemData {
   is_available: boolean;
   is_active: boolean;
   sort_order: number;
+  packaging_selection_ids?: string[] | null;
   image_url: string | null;
 }
 
@@ -123,6 +124,7 @@ const MenuItems = ({ restaurantId }: MenuItemsProps) => {
   const [originalAddonGroupIds, setOriginalAddonGroupIds] = useState<string[]>([]);
   const inventorySaveRef = useRef<((context?: { menuItemId: string; variantIdMap?: Record<string, string> }) => Promise<boolean>) | null>(null);
   const [previewRefresh, setPreviewRefresh] = useState(0);
+  const [packagingSelectionIds, setPackagingSelectionIds] = useState<string[] | null>(null);
   const [editingItem, setEditingItem] = useState<MenuItemData | null>(null);
   const [skuLocked, setSkuLocked] = useState(false);
 
@@ -153,7 +155,7 @@ const MenuItems = ({ restaurantId }: MenuItemsProps) => {
         supabase
           .from("menu_items")
           .select(
-            "id, category_id, name, description, sku, image_url, base_price, is_available, is_active, sort_order",
+            "id, category_id, name, description, sku, image_url, base_price, is_available, is_active, sort_order, packaging_selection_ids",
           )
           .eq("restaurant_id", restaurantId)
           .order("sort_order", { ascending: true })
@@ -241,6 +243,7 @@ const MenuItems = ({ restaurantId }: MenuItemsProps) => {
     setBasePrice("0");
     setIsActive(true);
     setImageUrl("");
+    setPackagingSelectionIds(null);
     setImageFile(null);
   };
 
@@ -269,6 +272,7 @@ const MenuItems = ({ restaurantId }: MenuItemsProps) => {
     setBasePrice(String(item.base_price));
     setIsActive(item.is_active);
     setImageUrl(item.image_url ?? "");
+    setPackagingSelectionIds(item.packaging_selection_ids ?? null);
     setImageFile(null);
     const [variantResult, addonResult, itemUsageResult] = await Promise.all([
       supabase.from("menu_variants").select("id, menu_item_id, name, price, is_default, is_active, sort_order, image_url, sku").eq("restaurant_id", restaurantId).eq("menu_item_id", item.id).order("sort_order"),
@@ -373,7 +377,7 @@ const MenuItems = ({ restaurantId }: MenuItemsProps) => {
         if (result.error) saveError = result.error;
         else if (variant.id.startsWith("draft-") && result.data?.id) variantIdMap[variant.id] = result.data.id;
       }
-      if (!saveError && inventorySaveRef.current && (!editingItem || editorSection === "recipe")) {
+      if (!saveError && inventorySaveRef.current && (!editingItem || editorSection === "recipe" || editorSection === "packaging")) {
         const inventorySaved = await inventorySaveRef.current({ menuItemId: savedMenuItemId, variantIdMap });
         if (!inventorySaved) saveError = new Error("Resep dan kemasan gagal disimpan.");
       }
@@ -475,14 +479,14 @@ const MenuItems = ({ restaurantId }: MenuItemsProps) => {
       <Paper elevation={0} sx={{ display: "flex", alignItems: "center", gap: 1.5, p: { xs: 1.75, sm: 2.25 }, mb: 2.25, border: "1px solid #eee7df", borderRadius: 3, background: "linear-gradient(115deg,#fffaf3 0%,#f4e4d2 100%)" }}>
         <Avatar sx={{ width: 48, height: 48, bgcolor: "#f8e8d7", color: "#a64b0b" }}><RestaurantMenuRounded /></Avatar>
         <Box sx={{ flex: 1 }}><Typography variant="h5" sx={{ fontWeight: 850, color: "#29231e" }}>Katalog Menu</Typography><Typography variant="body2" color="text.secondary">Kelola produk, foto, harga, dan ketersediaan.</Typography></Box>
-        <Button variant="contained" startIcon={<Add />} onClick={openCreateDialog} sx={{ minHeight: 42, borderRadius: 2.25, px: 2, fontWeight: 800, whiteSpace: "nowrap" }}>Tambah Produk</Button>
+        <Button variant="contained" startIcon={<Add />} onClick={openCreateDialog} disabled={loading || !categories.length} sx={{ minHeight: 42, borderRadius: 2.25, px: 2, fontWeight: 800, whiteSpace: "nowrap" }}>Tambah Produk</Button>
       </Paper>
       {notification?.severity === "error" && <Alert severity="error" sx={{ mb: 2 }}>{notification.message}</Alert>}
-      <Stack direction={{ xs: "column", sm: "row" }} spacing={1.25} sx={{ mb: 2.25 }}><TextField fullWidth value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Cari nama menu atau SKU" size="small" sx={{ "& .MuiOutlinedInput-root": { bgcolor: "#fff", borderRadius: 2.5 } }} slotProps={{ input: { startAdornment: <InputAdornment position="start"><SearchRounded color="action" /></InputAdornment> } }} /><FormControl size="small" sx={{ minWidth: { sm: 210 } }}><InputLabel id="menu-filter-category">Semua kategori</InputLabel><Select labelId="menu-filter-category" value={filterCategory} label="Semua kategori" onChange={(event) => setFilterCategory(event.target.value)} sx={{ bgcolor: "#fff", borderRadius: 2.5 }}><MenuItem value="all">Semua kategori</MenuItem>{categories.map((category) => <MenuItem key={category.id} value={category.id}>{category.name}</MenuItem>)}</Select></FormControl></Stack>
-      {loading ? <Box sx={{ py: 9, display: "grid", placeItems: "center" }}><CircularProgress /></Box> : items.length === 0 ? <Paper elevation={0} sx={{ p: 6, textAlign: "center", border: "1px dashed #decfbe", borderRadius: 3 }}><Avatar sx={{ width: 60, height: 60, mx: "auto", mb: 1.5, bgcolor: "#fbf0e4", color: "#a64b0b" }}><RestaurantMenuRounded /></Avatar><Typography variant="h6" sx={{ fontWeight: 800 }}>Mulai susun menu restoranmu</Typography><Typography color="text.secondary" sx={{ mt: .5, mb: 2 }}>Tambahkan produk pertama, lengkap dengan foto dan harga.</Typography><Button variant="contained" startIcon={<Add />} onClick={openCreateDialog}>Tambah produk</Button></Paper> : <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(min(100%,245px),1fr))", gap: 2 }}>
+      {categories.length > 0 && <Stack direction={{ xs: "column", sm: "row" }} spacing={1.25} sx={{ mb: 2.25 }}><TextField fullWidth value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Cari nama menu atau SKU" size="small" sx={{ "& .MuiOutlinedInput-root": { bgcolor: "#fff", borderRadius: 2.5 } }} slotProps={{ input: { startAdornment: <InputAdornment position="start"><SearchRounded color="action" /></InputAdornment> } }} /><FormControl size="small" sx={{ minWidth: { sm: 210 } }}><InputLabel id="menu-filter-category">Semua kategori</InputLabel><Select labelId="menu-filter-category" value={filterCategory} label="Semua kategori" onChange={(event) => setFilterCategory(event.target.value)} sx={{ bgcolor: "#fff", borderRadius: 2.5 }}><MenuItem value="all">Semua kategori</MenuItem>{categories.map((category) => <MenuItem key={category.id} value={category.id}>{category.name}</MenuItem>)}</Select></FormControl></Stack>}
+      {loading && !categories.length ? <Box sx={{ py: 9, display: "grid", placeItems: "center" }}><CircularProgress /></Box> : !categories.length ? <Alert severity="info">Tambahkan kategori menu terlebih dahulu.</Alert> : loading ? <Box sx={{ py: 9, display: "grid", placeItems: "center" }}><CircularProgress /></Box> : items.length === 0 ? <Paper elevation={0} sx={{ p: 6, textAlign: "center", border: "1px dashed #decfbe", borderRadius: 3 }}><Avatar sx={{ width: 60, height: 60, mx: "auto", mb: 1.5, bgcolor: "#fbf0e4", color: "#a64b0b" }}><RestaurantMenuRounded /></Avatar><Typography variant="h6" sx={{ fontWeight: 800 }}>Mulai susun menu restoranmu</Typography><Typography color="text.secondary" sx={{ mt: .5 }}>Tambahkan produk pertama, lengkap dengan foto dan harga.</Typography></Paper> : <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(min(100%,245px),1fr))", gap: 2 }}>
       {pagedMenuItems.map((item) => <Card key={item.id} elevation={0} onClick={() => openEditDialog(item)} sx={{ border: "1px solid #eee7df", borderRadius: 3, overflow: "hidden", cursor: "pointer", transition: "transform 180ms ease, box-shadow 180ms ease", "&:hover": { transform: "translateY(-3px)", boxShadow: "0 12px 28px rgba(56,39,25,.10)" }, "&:focus-visible": { outline: "3px solid #d97706", outlineOffset: 2 } }} role="button" tabIndex={0} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openEditDialog(item); } }}><CardActionArea component="div"><Box sx={{ position: "relative", height: 175, bgcolor: "#fbf4eb", background: "linear-gradient(145deg,#fff8eb,#f4e5d0)", display: "grid", placeItems: "center", overflow: "hidden" }}>{item.image_url ? <Box component="img" src={item.image_url} alt={item.name} loading="lazy" sx={{ width: "100%", height: "100%", objectFit: "contain", p: 1.5 }} /> : <Avatar sx={{ width: 68, height: 68, bgcolor: "rgba(180,83,9,.1)", color: "#a64b0b", fontSize: 30, fontWeight: 850 }}>{item.name.slice(0,1).toUpperCase()}</Avatar>}<Chip size="small" label={getCategoryName(item.category_id)} sx={{ position: "absolute", top: 10, left: 10, bgcolor: "rgba(255,255,255,.9)", fontWeight: 700 }} /><Chip size="small" label={item.is_available ? "Tersedia" : "Stok habis"} color={item.is_available ? "success" : "error"} sx={{ position: "absolute", top: 10, right: 10, fontWeight: 700 }} /></Box><CardContent sx={{ p: 1.75 }}><Stack direction="row" sx={{ alignItems: "flex-start", justifyContent: "space-between", gap: 1 }}><Box sx={{ minWidth: 0 }}><Typography sx={{ fontWeight: 850, fontSize: 16 }} noWrap>{item.name}</Typography><Typography variant="caption" color="text.secondary" noWrap>{item.sku ? `SKU: ${item.sku}` : item.description || "Tanpa deskripsi"}</Typography><Stack direction="row" spacing={.75} sx={{ alignItems: "center", mt: .45 }}><Typography variant="caption" color="text.secondary">Status Produk :</Typography><Chip size="small" label={item.is_active ? "Aktif" : "Nonaktif"} color={item.is_active ? "success" : "default"} sx={{ height: 18, fontSize: 10, fontWeight: 750, "& .MuiChip-label": { px: .75 } }} /></Stack></Box><Typography sx={{ color: "#a64b0b", fontWeight: 850, whiteSpace: "nowrap" }}>{formatPrice(item.base_price)}</Typography></Stack><Divider sx={{ my: 1.3 }} /><Typography variant="caption" color="text.secondary">Varian : {variantCounts[item.id] ?? 0}, Add On : {getAddonGroupNames(item.id).length}</Typography></CardContent></CardActionArea></Card>)}
       {!items.some((item) => (filterCategory === "all" || item.category_id === filterCategory) && `${item.name} ${item.sku ?? ""}`.toLowerCase().includes(search.trim().toLowerCase())) && <Paper elevation={0} sx={{ gridColumn: "1 / -1", p: 4, textAlign: "center", border: "1px dashed #decfbe", borderRadius: 3 }}><Typography color="text.secondary">Produk tidak ditemukan untuk pencarian ini.</Typography></Paper>}
-      </Box>}{menuPagination}
+      </Box>}{categories.length > 0 && menuPagination}
       <Dialog
         open={dialogOpen}
         onClose={() => !saving && setDialogOpen(false)}
@@ -517,7 +521,7 @@ const MenuItems = ({ restaurantId }: MenuItemsProps) => {
                 labelId="menu-category-label"
                 label="Kategori"
                 value={categoryId}
-                onChange={(event) => setCategoryId(event.target.value)}
+                onChange={(event) => { setCategoryId(event.target.value); setPackagingSelectionIds(null); }}
               >
                 <MenuItem value="">
                   <em>Tanpa kategori</em>
@@ -573,7 +577,7 @@ const MenuItems = ({ restaurantId }: MenuItemsProps) => {
           {editingItem && <Box sx={{ display: editorSection === "addon" ? "block" : "none", gridColumn: "1 / 2", gridRow: { xs: "auto", md: "1 / 2" }, minWidth: 0 }}><MenuItemAddonGroups key={`${restaurantId}-${editingItem.id}-addons`} open embedded draftMode restaurantId={restaurantId} product={{ ...editingItem, category_id: categoryId || null }} draftSelectedIds={draftAddonGroupIds} onDraftChange={setDraftAddonGroupIds} onClose={() => setEditorSection("edit")} onSaved={async () => undefined} onSelectionChange={() => setPreviewRefresh((current) => current + 1)} /></Box>}
           {editingItem && <Box sx={{ display: ["recipe", "packaging", "hpp"].includes(editorSection) ? "block" : "none", gridColumn: "1 / 2", gridRow: { xs: "auto", md: "1 / 2" }, minWidth: 0 }}><MenuInventorySettings key={`${restaurantId}-${editingItem.id}`} restaurantId={restaurantId} menuItemId={editingItem.id} saveHandlerRef={inventorySaveRef} section={editorSection === "recipe" || editorSection === "packaging" || editorSection === "hpp" ? editorSection : "recipe"} categoryId={categoryId || null} categoryName={getCategoryName(categoryId)} /></Box>}
           {!editingItem && creationStep === 2 && <MenuItemAddonGroups open embedded draftMode restaurantId={restaurantId} product={{ id: "draft-product", name: name || "Produk baru", category_id: categoryId || null }} draftSelectedIds={draftAddonGroupIds} onDraftChange={setDraftAddonGroupIds} onClose={() => setCreationStep(1)} onSaved={async () => undefined} />}
-          {!editingItem && <Box sx={{ display: creationStep >= 3 ? "block" : "none", minWidth: 0 }}><MenuInventorySettings key={`${restaurantId}-draft-inventory`} restaurantId={restaurantId} menuItemId="draft-menu" saveHandlerRef={inventorySaveRef} draftMode draftVariants={draftVariants} section={creationStep === 4 ? "packaging" : creationStep === 5 ? "hpp" : "recipe"} categoryId={categoryId || null} categoryName={getCategoryName(categoryId)} /></Box>}
+          {!editingItem && <Box sx={{ display: creationStep >= 3 ? "block" : "none", minWidth: 0 }}><MenuInventorySettings key={`${restaurantId}-draft-inventory`} restaurantId={restaurantId} menuItemId="draft-menu" saveHandlerRef={inventorySaveRef} draftMode draftVariants={draftVariants} section={creationStep === 4 ? "packaging" : creationStep === 5 ? "hpp" : "recipe"} categoryId={categoryId || null} categoryName={getCategoryName(categoryId)} draftPackagingSelectionIds={packagingSelectionIds} onPackagingSelectionChange={setPackagingSelectionIds} /></Box>}
           </Box>
         </DialogContent>
 
@@ -590,7 +594,7 @@ const MenuItems = ({ restaurantId }: MenuItemsProps) => {
         </Box>
         {dialogOpen && <Paper component="section" aria-label="Preview menu" elevation={0} sx={{ flex: "0 0 clamp(340px, 34vw, 460px)", minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column", p: 2, border: "1px solid #e8e1d9", borderRadius: 3, boxShadow: "0 16px 44px rgba(44,34,25,.16)", bgcolor: "background.paper", overflow: "hidden", "@media (max-width: 900px)": { flex: "0 0 42%", overflow: "auto" } }}>
           <Typography sx={{ textAlign: "center", fontWeight: 850, color: "#51463d", mb: 1.5 }}>Preview</Typography>
-          <Box sx={{ flex: 1, minHeight: 0, overflow: "auto" }}><MenuItemPreview open={dialogOpen} embedded restaurantId={restaurantId} refreshKey={previewRefresh} draftMode={!editingItem} draftVariants={draftVariants} draftAddonGroupIds={draftAddonGroupIds} onClose={() => undefined} product={{ id: editingItem?.id ?? "draft-product-preview", name: name || "Produk baru", description, base_price: Number(basePrice) || 0, image_url: imagePreviewUrl, category_name: getCategoryName(categoryId), category_id: categoryId || null }} /></Box>
+          <Box sx={{ flex: 1, minHeight: 0, overflow: "auto" }}><MenuItemPreview open={dialogOpen} embedded restaurantId={restaurantId} refreshKey={previewRefresh} draftMode={!editingItem} draftVariants={draftVariants} draftAddonGroupIds={draftAddonGroupIds} draftPackagingSelectionIds={packagingSelectionIds} onClose={() => undefined} product={{ id: editingItem?.id ?? "draft-product-preview", name: name || "Produk baru", description, base_price: Number(basePrice) || 0, image_url: imagePreviewUrl, category_name: getCategoryName(categoryId), category_id: categoryId || null }} /></Box>
         </Paper>}
         </Box>
       </Dialog>
@@ -623,20 +627,7 @@ const MenuItems = ({ restaurantId }: MenuItemsProps) => {
         />
       )}
 
-      <Snackbar
-        open={Boolean(notification)}
-        autoHideDuration={4000}
-        onClose={() => setNotification(null)}
-        anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
-      >
-        <Alert
-          severity={notification?.severity ?? "success"}
-          onClose={() => setNotification(null)}
-          variant="filled"
-        >
-          {notification?.message}
-        </Alert>
-      </Snackbar>
+      <FeedbackSnackbar open={Boolean(notification)} severity={notification?.severity} message={notification?.message} onClose={() => setNotification(null)} />
     </Box>
   );
 };

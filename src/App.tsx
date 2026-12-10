@@ -1,7 +1,8 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { AuthProvider } from "./contexts/AuthContext";
 import ProtectedRoute from "./components/auth/ProtectedRoute";
+import OfflineOrderSync from "./components/common/OfflineOrderSync";
 
 const HomePage = lazy(() => import("./pages/HomePage"));
 const LoginPage = lazy(() => import("./pages/LoginPage"));
@@ -12,7 +13,12 @@ const AcceptInvitationPage = lazy(() => import("./pages/AcceptInvitationPage"));
 const GuestQrOrderPage = lazy(() => import("./pages/GuestQrOrderPage"));
 
 function App() {
-  return <BrowserRouter><AuthProvider><Suspense fallback={<div style={{minHeight:"100vh",display:"grid",placeItems:"center",color:"#64748b",fontFamily:"Inter,system-ui,sans-serif"}}>Memuat Restoku...</div>}><Routes>
+  useEffect(() => {
+    if (import.meta.env.PROD && "serviceWorker" in navigator) {
+      void navigator.serviceWorker.register("/sw.js").catch(() => undefined);
+    }
+  }, []);
+  return <BrowserRouter><AuthProvider><OfflineOrderSync /><Suspense fallback={<div style={{minHeight:"100vh",display:"grid",placeItems:"center",color:"#64748b",fontFamily:"Inter,system-ui,sans-serif"}}>Memuat Restoku...</div>}><Routes>
     <Route path="/" element={<HomePage />} />
     <Route path="/login" element={<LoginPage />} />
     <Route path="/register" element={<RegisterPage />} />

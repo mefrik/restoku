@@ -10,6 +10,7 @@ import RestaurantTabs from "./RestaurantTabs";
 import { useAuth } from "../../contexts/AuthContext";
 import { supabase } from "../../lib/supabase";
 import { useListPagination } from "../common/useListPagination";
+import FeedbackSnackbar from "../common/FeedbackSnackbar";
 type Role = {
     id: string;
     name: string;
@@ -223,7 +224,7 @@ const RestaurantTeam = ({ restaurantId }: {
             ? { title: "Peran & izin", description: "Atur izin dasar untuk setiap jabatan di restoran.", action: "Buat peran" }
             : { title: "Undangan karyawan", description: "Pantau status undangan dan kelola tautan yang masih aktif.", action: null };
     return <Box>
-  {notice && <Alert severity={notice.type} onClose={() => setNotice(null)} sx={{ mb: 2, borderRadius: 2.5 }}>{notice.text}</Alert>}
+  <FeedbackSnackbar open={Boolean(notice)} severity={notice?.type} message={notice?.text} onClose={() => setNotice(null)} />
   <RestaurantTabs value={section} onChange={setSection} ariaLabel="Bagian manajemen karyawan" tabs={[{ value: "team", label: `Karyawan ${members.length}` }, { value: "roles", label: `Peran & izin ${activeRoles.length}` }, { value: "invitations", label: `Undangan ${pending.length}` }]}/>
    <Card elevation={0} sx={{ display: "flex", alignItems: "center", gap: 1.5, p: { xs: 1.75, sm: 2.25 }, my: 2.25, border: "1px solid #eee7df", borderRadius: 3, background: "linear-gradient(115deg,#fffaf3 0%,#f4e4d2 100%)", flexWrap: { xs: "wrap", sm: "nowrap" } }}><Avatar sx={{ width: 48, height: 48, bgcolor: "#f8e8d7", color: "#a64b0b" }}>{section === "roles" ? <SecurityOutlinedIcon /> : <PeopleAltOutlinedIcon />}</Avatar><Box sx={{ flex: 1, minWidth: 160 }}><Typography variant="h5" sx={{ fontWeight: 850, color: "#29231f" }}>{bannerContent.title}</Typography><Typography variant="body2" color="text.secondary">{bannerContent.description}</Typography></Box>{bannerContent.action && <Button variant="contained" startIcon={<AddRoundedIcon />} onClick={() => section === "team" ? (setInviteLink(""), setInviteOpen(true)) : beginRole()} sx={{ minHeight: 42, whiteSpace: "nowrap", ml: { xs: "auto", sm: 0 } }}>{bannerContent.action}</Button>}</Card>
    {section === "team" && <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "repeat(3,minmax(0,1fr))" }, gap: 1.25, mb: 2 }}>{[{ label: "Karyawan aktif", value: members.filter(m => m.access_status === "enabled").length, icon: <PeopleAltOutlinedIcon />, color: "#b64e06", bg: "#fff3e8" }, { label: "Akses ditangguhkan", value: members.filter(m => m.access_status !== "enabled").length, icon: <PersonOffOutlinedIcon />, color: "#a83f3f", bg: "#fff0ef" }, { label: "Izin terperinci", value: permissions.filter(p => !p.is_owner_only).length, icon: <SecurityOutlinedIcon />, color: "#347654", bg: "#eaf5ef" }].map(x => <Card key={x.label} elevation={0} sx={{ border: "1px solid #ece5dd", borderRadius: 2.75 }}><CardContent sx={{ display: "flex", alignItems: "center", gap: 1.5, p: 1.75, "&:last-child": { pb: 1.75 } }}><Avatar variant="rounded" sx={{ width: 44, height: 44, borderRadius: 2, bgcolor: x.bg, color: x.color }}>{x.icon}</Avatar><Box><Typography variant="h5" sx={{ fontWeight: 900, lineHeight: 1.1 }}>{x.value}</Typography><Typography variant="body2" color="text.secondary">{x.label}</Typography></Box></CardContent></Card>)}</Box>}

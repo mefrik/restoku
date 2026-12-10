@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1040" viewBox="0 0 1600 1040" role="img" aria-labelledby="title desc">
+<title id="title">Restoku Kasir — Detail Menu ke Pembayaran</title>
+<desc id="desc">Dua tahap alur kasir Restoku: memilih varian, topping dan add-on menu, lalu memilih metode dan menyelesaikan pembayaran.</desc>
+<defs>
+ <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#f6f7fa"/><stop offset="1" stop-color="#eff1f6"/></linearGradient>
+ <linearGradient id="purple" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#735ef0"/><stop offset="1" stop-color="#513bd2"/></linearGradient>
+ <linearGradient id="drink" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#f4e0cd"/><stop offset="1" stop-color="#ecd1ba"/></linearGradient>
+ <filter id="shadow" x="-15%" y="-15%" width="135%" height="145%"><feDropShadow dx="0" dy="8" stdDeviation="15" flood-color="#232b44" flood-opacity=".09"/></filter>
+ <style>text{font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;fill:#202638}.muted{fill:#737d90}.light{fill:#fff}.tiny{font-size:10px}.small{font-size:11px}.label{font-size:12px;font-weight:600}.strong{font-size:14px;font-weight:740}.title{font-size:20px;font-weight:780;letter-spacing:-.45px}.surface{fill:#fff;stroke:#e5e8ef;stroke-width:1}.line{stroke:#eaecf1}.check{fill:#5f49db}.box{fill:#fff;stroke:#d7dbe5;stroke-width:1.4}</style>
+</defs>
+<rect width="1600" height="1040" fill="url(#bg)"/>
+<!-- page heading -->
+<rect x="0" y="0" width="1600" height="76" fill="#fff"/><path d="M0 76h1600" stroke="#e6e8ef"/>
+<rect x="30" y="17" width="42" height="42" rx="13" fill="url(#purple)"/><path d="M39 41h6l4-12 5 19 4-9h6" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="85" y="36" font-size="16" font-weight="760">Restoku <tspan fill="#9ba2b0" font-weight="450">/</tspan> Kasir</text><text x="85" y="55" class="tiny muted">Contoh alur: konfigurasi menu → pembayaran</text>
+<rect x="1323" y="19" width="245" height="38" rx="11" fill="#f4f5f9" stroke="#e7e9ef"/><circle cx="1341" cy="38" r="4" fill="#25aa6b"/><text x="1353" y="42" class="small" font-weight="680" fill="#18804e">Contoh outlet · Tunai + QRIS aktif</text>
+
+<!-- Step cards -->
+<rect x="34" y="102" width="744" height="884" rx="22" fill="#f8f9fc" stroke="#e3e6ee"/>
+<rect x="822" y="102" width="744" height="884" rx="22" fill="#f8f9fc" stroke="#e3e6ee"/>
+<rect x="58" y="124" width="32" height="25" rx="8" fill="#eeeaff"/><text x="66" y="141" font-size="11" font-weight="780" fill="#5e49d6">01</text>
+<text x="100" y="142" class="title">Pilih detail menu</text><text x="58" y="167" class="small muted">Pilih varian wajib, lalu tambahkan topping atau add-on jika diminta.</text>
+<rect x="846" y="124" width="32" height="25" rx="8" fill="#eeeaff"/><text x="854" y="141" font-size="11" font-weight="780" fill="#5e49d6">02</text>
+<text x="888" y="142" class="title">Tinjau &amp; bayar</text><text x="846" y="167" class="small muted">Metode yang tidak aktif tidak ditampilkan ke kasir.</text>
+
+<!-- step 1 application shell -->
+<rect x="54" y="188" width="704" height="770" rx="17" fill="#f0f2f7" stroke="#e7e9ef"/>
+<rect x="54" y="188" width="704" height="44" rx="17" fill="#fff"/><path d="M54 232h704" stroke="#eaecf1"/>
+<text x="74" y="215" class="small" font-weight="700">Katalog menu</text><rect x="584" y="198" width="150" height="25" rx="8" fill="#f6f7fa"/><circle cx="598" cy="210" r="4.5" fill="none" stroke="#8891a2" stroke-width="1.2"/><path d="m602 214 4 4" stroke="#8891a2" stroke-width="1.2"/><text x="612" y="214" class="tiny muted">Cari menu…</text>
+<rect x="74" y="249" width="112" height="29" rx="9" fill="#fff" stroke="#e4e6ed"/><text x="91" y="268" class="small muted">Semua menu</text><rect x="195" y="249" width="80" height="29" rx="9" fill="#fff" stroke="#e4e6ed"/><text x="217" y="268" class="small muted">Kopi</text>
+<rect x="75" y="295" width="171" height="194" rx="14" fill="#fff" stroke="#e5e8ef"/><rect x="86" y="306" width="149" height="105" rx="10" fill="url(#drink)"/><circle cx="160" cy="357" r="34" fill="#f7dfc7"/><path d="M137 337h45l-4 40q-2 8-19 8t-19-8z" fill="#fffaf5"/><ellipse cx="159" cy="338" rx="22" ry="7" fill="#a56a46"/><path d="M181 342q14-3 13 8-1 8-12 8" fill="none" stroke="#fffaf5" stroke-width="5"/><text x="88" y="436" class="label">Kopi Susu Senja</text><text x="88" y="455" class="small muted">Mulai Rp 28.000</text><rect x="197" y="461" width="36" height="21" rx="7" fill="#eeeaff"/><text x="207" y="476" font-size="15" font-weight="700" fill="#5f49db">＋</text>
+<rect x="260" y="295" width="171" height="194" rx="14" fill="#fff" stroke="#e5e8ef"/><rect x="271" y="306" width="149" height="105" rx="10" fill="#e8f2eb"/><path d="M319 336h52l-4 44q-2 8-22 8t-22-8z" fill="#fbfcf8"/><path d="M322 350h46l-2 19h-42z" fill="#7eb391"/><ellipse cx="345" cy="350" rx="23" ry="7" fill="#b4d5bf"/><text x="273" y="436" class="label">Matcha Cloud</text><text x="273" y="455" class="small muted">Mulai Rp 32.000</text>
+<rect x="445" y="295" width="171" height="194" rx="14" fill="#fff" stroke="#e5e8ef"/><rect x="456" y="306" width="149" height="105" rx="10" fill="#f5ead8"/><ellipse cx="530" cy="374" rx="39" ry="14" fill="#dfc49c"/><path d="M495 356q4-13 35-13t35 13l-4 14q-8 13-31 13t-31-13z" fill="#fff1dc"/><ellipse cx="530" cy="356" rx="34" ry="11" fill="#f1d7ae"/><text x="458" y="436" class="label">Roti Panggang</text><text x="458" y="455" class="small muted">Rp 24.000</text>
+<rect x="630" y="295" width="107" height="194" rx="14" fill="#fff" stroke="#e5e8ef"/><rect x="641" y="306" width="85" height="105" rx="10" fill="#eeeaff"/><circle cx="683" cy="354" r="26" fill="#d8d0fc"/><path d="M668 340h30l-3 30q-2 6-12 6t-12-6z" fill="#fff"/><text x="642" y="436" class="small" font-weight="700">Mocha</text><text x="642" y="455" class="tiny muted">Rp 31.000</text>
+<!-- configuration sheet -->
+<rect x="76" y="506" width="660" height="428" rx="17" fill="#fff" stroke="#e1e4eb" filter="url(#shadow)"/>
+<rect x="76" y="506" width="660" height="62" rx="17" fill="#fff"/><path d="M76 568h660" stroke="#eaecf1"/>
+<rect x="94" y="519" width="38" height="38" rx="11" fill="#f5e7da"/><path d="M104 531h18l-2 17q-1 4-8 4t-8-4z" fill="#fffaf5"/><ellipse cx="113" cy="531" rx="9" ry="3.5" fill="#a56a46"/><text x="143" y="533" font-size="14" font-weight="750">Kopi Susu Senja</text><text x="143" y="551" class="tiny muted">Atur sesuai permintaan pelanggan</text><circle cx="715" cy="537" r="11" fill="#f5f6f9"/><path d="m711 533 8 8m0-8-8 8" stroke="#7d8697" stroke-width="1.3"/>
+<!-- variant -->
+<text x="98" y="587" class="label">Ukuran <tspan fill="#d14c54">*</tspan></text><text x="710" y="587" text-anchor="end" class="tiny muted">Pilih 1</text>
+<rect x="98" y="597" width="294" height="48" rx="11" fill="#fff" stroke="#e1e4eb"/><circle cx="117" cy="621" r="7" fill="#fff" stroke="#b9bfca" stroke-width="1.4"/><text x="135" y="617" class="small" font-weight="650">Regular</text><text x="135" y="634" class="tiny muted">Rp 28.000</text>
+<rect x="406" y="597" width="304" height="48" rx="11" fill="#f7f5ff" stroke="#6a54e3" stroke-width="1.5"/><circle cx="425" cy="621" r="7" fill="#fff" stroke="#654fe0" stroke-width="1.5"/><circle cx="425" cy="621" r="3.5" fill="#654fe0"/><text x="443" y="617" class="small" font-weight="700">Large</text><text x="443" y="634" class="tiny muted">Rp 34.000</text><text x="689" y="625" text-anchor="end" class="tiny" font-weight="700" fill="#5944d4">DIPILIH</text>
+<!-- topping -->
+<text x="98" y="671" class="label">Topping <tspan class="tiny muted" font-weight="500">· opsional, maks. 2</tspan></text>
+<rect x="98" y="681" width="294" height="40" rx="10" fill="#fff" stroke="#e1e4eb"/><rect x="112" y="693" width="17" height="17" rx="5" class="check"/><path d="m116 701 3 3 6-7" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><text x="139" y="707" class="small" font-weight="650">Coffee jelly</text><text x="373" y="707" text-anchor="end" class="small muted">+ Rp 5.000</text>
+<rect x="406" y="681" width="304" height="40" rx="10" fill="#fff" stroke="#e1e4eb"/><rect x="420" y="693" width="17" height="17" rx="5" class="box"/><text x="447" y="707" class="small" font-weight="650">Cream cheese</text><text x="691" y="707" text-anchor="end" class="small muted">+ Rp 7.000</text>
+<!-- addon -->
+<text x="98" y="746" class="label">Add-on <tspan class="tiny muted" font-weight="500">· opsional</tspan></text>
+<rect x="98" y="756" width="294" height="40" rx="10" fill="#fff" stroke="#e1e4eb"/><rect x="112" y="768" width="17" height="17" rx="5" class="check"/><path d="m116 776 3 3 6-7" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><text x="139" y="782" class="small" font-weight="650">Extra shot espresso</text><text x="373" y="782" text-anchor="end" class="small muted">+ Rp 8.000</text>
+<rect x="406" y="756" width="304" height="40" rx="10" fill="#fff" stroke="#e1e4eb"/><rect x="420" y="768" width="17" height="17" rx="5" class="box"/><text x="447" y="782" class="small" font-weight="650">Oat milk</text><text x="691" y="782" text-anchor="end" class="small muted">+ Rp 6.000</text>
+<!-- notes and total -->
+<rect x="98" y="810" width="352" height="38" rx="10" fill="#fff" stroke="#e1e4eb"/><text x="113" y="834" class="small muted">Catatan dapur (opsional)…</text>
+<text x="465" y="819" class="tiny muted">QTY</text><rect x="465" y="826" width="84" height="31" rx="9" fill="#f7f8fb" stroke="#e6e8ee"/><text x="477" y="847" font-size="16" fill="#747d90">−</text><text x="505" y="846" class="small" font-weight="700">1</text><text x="533" y="847" font-size="16" fill="#5e49d6">＋</text>
+<rect x="563" y="810" width="147" height="47" rx="11" fill="#f6f4ff"/><text x="577" y="829" class="tiny muted">TOTAL ITEM</text><text x="577" y="847" font-size="15" font-weight="780">Rp 47.000</text>
+<rect x="98" y="870" width="612" height="48" rx="12" fill="url(#purple)"/><text x="286" y="900" font-size="13" font-weight="730" fill="#fff">Tambah ke keranjang</text><text x="687" y="900" text-anchor="end" font-size="13" font-weight="750" fill="#fff">Rp 47.000</text>
+<!-- step 2 payment frame -->
+<rect x="842" y="188" width="704" height="770" rx="17" fill="#f0f2f7" stroke="#e7e9ef"/>
+<rect x="842" y="188" width="704" height="44" rx="17" fill="#fff"/><path d="M842 232h704" stroke="#eaecf1"/><text x="862" y="215" class="small" font-weight="700">Kasir · pembayaran</text><rect x="1380" y="198" width="145" height="25" rx="8" fill="#eefaf3"/><circle cx="1394" cy="210" r="3.5" fill="#25aa6b"/><text x="1404" y="214" class="tiny" font-weight="650" fill="#18804e">Tersinkron</text>
+<rect x="864" y="250" width="660" height="684" rx="17" fill="#fff" stroke="#e2e5ed" filter="url(#shadow)"/>
+<text x="890" y="286" font-size="17" font-weight="760">Pembayaran</text><text x="890" y="307" class="small muted">Periksa pesanan sebelum transaksi diselesaikan.</text><rect x="1452" y="267" width="48" height="25" rx="8" fill="#f1f2f6"/><text x="1464" y="284" class="tiny" font-weight="700" fill="#697285">1 item</text><path d="M890 323h608" class="line"/>
+<!-- order summary -->
+<rect x="890" y="340" width="608" height="118" rx="13" fill="#fafbfc" stroke="#eaecf1"/>
+<rect x="906" y="355" width="45" height="45" rx="11" fill="#f4e5d8"/><path d="M918 367h20l-2 22q-1 4-8 4t-8-4z" fill="#fffaf5"/><ellipse cx="928" cy="367" rx="10" ry="3.5" fill="#a56a46"/>
+<text x="965" y="363" class="strong">Kopi Susu Senja · Large</text><text x="965" y="382" class="small muted">Coffee jelly, Extra shot espresso</text><text x="965" y="402" class="tiny muted">Catatan: tanpa gula</text><text x="1480" y="378" text-anchor="end" class="label" font-weight="700">Rp 47.000</text><path d="M906 416h576" stroke="#eceef1"/><text x="906" y="442" class="small muted">Dine In · Meja 06</text><text x="1480" y="442" text-anchor="end" class="small" font-weight="650">1 × Rp 47.000</text>
+<text x="890" y="493" class="strong">Metode pembayaran</text><text x="1498" y="493" text-anchor="end" class="tiny muted">Hanya metode aktif</text>
+<!-- only active payment options -->
+<rect x="890" y="507" width="294" height="58" rx="12" fill="#f5f3ff" stroke="#6953df" stroke-width="1.5"/><circle cx="914" cy="536" r="10" fill="#fff" stroke="#634cdb" stroke-width="1.5"/><circle cx="914" cy="536" r="5" fill="#634cdb"/><text x="936" y="532" class="label" font-weight="720">Tunai</text><text x="936" y="550" class="tiny muted">Bayar langsung ke kasir</text><text x="1164" y="541" text-anchor="end" class="small" font-weight="700" fill="#6049d8">DIPILIH</text>
+<rect x="1200" y="507" width="298" height="58" rx="12" fill="#fff" stroke="#e3e6ed"/><circle cx="1224" cy="536" r="10" fill="#fff" stroke="#b5bdca" stroke-width="1.4"/><text x="1246" y="532" class="label" font-weight="680">QRIS</text><text x="1246" y="550" class="tiny muted">Pindai kode untuk membayar</text>
+<rect x="890" y="580" width="608" height="158" rx="13" fill="#fbfcfe" stroke="#e7e9ef"/>
+<text x="910" y="607" class="label">Nominal diterima</text><text x="1478" y="607" text-anchor="end" class="tiny muted">Muncul hanya saat Tunai dipilih</text>
+<rect x="910" y="620" width="132" height="39" rx="10" fill="#fff" stroke="#d9dce6"/><text x="976" y="645" text-anchor="middle" class="small" font-weight="650">Uang pas · 47.000</text>
+<rect x="1052" y="620" width="116" height="39" rx="10" fill="#eeeaff" stroke="#6a54e0"/><text x="1110" y="645" text-anchor="middle" class="small" font-weight="720" fill="#5540cf">Rp 50.000</text>
+<rect x="1178" y="620" width="116" height="39" rx="10" fill="#fff" stroke="#d9dce6"/><text x="1236" y="645" text-anchor="middle" class="small" font-weight="650">Rp 100.000</text>
+<rect x="1304" y="620" width="174" height="39" rx="10" fill="#fff" stroke="#d9dce6"/><text x="1320" y="645" class="small muted">Nominal lainnya…</text>
+<rect x="910" y="673" width="568" height="46" rx="10" fill="#eff9f2"/><circle cx="930" cy="696" r="8" fill="#d8f2e1"/><path d="m926 696 3 3 5-6" fill="none" stroke="#218753" stroke-width="1.5" stroke-linecap="round"/><text x="947" y="700" class="small" fill="#286846">Kembalian</text><text x="1460" y="701" text-anchor="end" font-size="15" font-weight="760" fill="#246d47">Rp 3.000</text>
+<!-- totals -->
+<path d="M890 759h608" class="line"/><text x="890" y="784" class="small muted">Subtotal</text><text x="1498" y="784" text-anchor="end" class="small">Rp 47.000</text><text x="890" y="809" class="small muted">Pajak &amp; layanan</text><text x="1498" y="809" text-anchor="end" class="small">Rp 0</text><path d="M890 823h608" class="line"/><text x="890" y="851" class="label" font-weight="700">Total pembayaran</text><text x="1498" y="854" text-anchor="end" font-size="21" font-weight="790" letter-spacing="-.5">Rp 47.000</text>
+<rect x="890" y="873" width="608" height="44" rx="12" fill="url(#purple)"/><text x="1085" y="901" font-size="13" font-weight="730" fill="#fff">Konfirmasi &amp; bayar</text><path d="M1309 895h18m-6-6 6 6-6 6" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<!-- flow arrow -->
+<circle cx="800" cy="580" r="19" fill="#fff" stroke="#e1e4ec"/><path d="M792 580h15m-6-6 6 6-6 6" fill="none" stroke="#6049d7" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<!-- annotation: price logic and QRIS state -->
+<rect x="58" y="965" width="1508" height="42" rx="11" fill="#f0efff" stroke="#e5e1ff"/><circle cx="78" cy="986" r="8" fill="#6b55e3"/><text x="75" y="990" font-size="10" font-weight="800" fill="#fff">i</text><text x="96" y="990" class="small" fill="#51448f">Harga berubah langsung mengikuti pilihan. Jika QRIS dipilih, bagian “Nominal diterima” dan “Kembalian” disembunyikan; pilihan metode lain yang nonaktif tidak muncul.</text>
+</svg>

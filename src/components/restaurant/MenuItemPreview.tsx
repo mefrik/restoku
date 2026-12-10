@@ -124,7 +124,17 @@ export default function MenuItemPreview({
           groupIds = draftAddonGroupIds;
           setOptionStockAvailability({});
           setIngredients([]);
-          setPackaging([]);
+          if (product.category_id) {
+            const { data, error } = await supabase.from("menu_category_packaging_components").select("inventory_item_id, quantity, unit_price").eq("restaurant_id", restaurantId).eq("category_id", product.category_id).eq("service_type", "takeaway").order("sort_order");
+            if (error) throw error;
+            const packageRows = data ?? [];
+            if (packageRows.length) {
+              const inventoryResult = await supabase.from("inventory_items").select("id, name").eq("restaurant_id", restaurantId).in("id", packageRows.map((row) => row.inventory_item_id));
+              if (inventoryResult.error) throw inventoryResult.error;
+              const names = new Map((inventoryResult.data ?? []).map((item) => [item.id, item.name]));
+              setPackaging(packageRows.map((row) => ({ inventory_item_id: row.inventory_item_id, name: names.get(row.inventory_item_id) ?? "Kemasan", quantity: Number(row.quantity), unit_price: Number(row.unit_price) })));
+            } else setPackaging([]);
+          } else setPackaging([]);
         } else {
           const [variantResult, relationResult, ingredientResult, stockOptionResult, packagingResult] = await Promise.all([
             supabase
@@ -142,7 +152,7 @@ export default function MenuItemPreview({
               .order("sort_order"),
             supabase.rpc("get_order_menu_ingredients", { p_restaurant_id: restaurantId, p_menu_item_id: product.id }),
             supabase.rpc("get_order_menu_stock_options", { p_restaurant_id: restaurantId, p_menu_item_id: product.id }),
-            supabase.from("menu_item_packaging_components").select("inventory_item_id, quantity, unit_price").eq("restaurant_id", restaurantId).eq("menu_item_id", product.id).eq("service_type", "takeaway").order("sort_order"),
+            supabase.rpc("get_takeaway_packaging", { p_restaurant_id: restaurantId }),
           ]);
           if (variantResult.error) throw variantResult.error;
           if (relationResult.error) throw relationResult.error;
@@ -152,7 +162,7 @@ export default function MenuItemPreview({
           groupIds = (relationResult.data ?? []).map((relation) => relation.addon_group_id);
           setOptionStockAvailability(Object.fromEntries((stockOptionResult.data ?? []).map((row: { option_type: string; option_id: string; is_available: boolean }) => [`${row.option_type}:${row.option_id}`, row.is_available])));
           setIngredients((ingredientResult.data ?? []) as RecipeIngredient[]);
-          const packageRows = packagingResult.data ?? [];
+          const packageRows = ((packagingResult.data ?? []) as Array<{ menu_item_id: string; inventory_item_id: string; packaging_name: string; quantity: number; unit_price: number }>).filter((row) => row.menu_item_id === product.id);
           if (packageRows.length) {
             const inventoryResult = await supabase.from("inventory_items").select("id, name").eq("restaurant_id", restaurantId).in("id", packageRows.map((row) => row.inventory_item_id));
             if (inventoryResult.error) throw inventoryResult.error;

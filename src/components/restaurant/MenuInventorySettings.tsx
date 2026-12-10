@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type MutableRefObject } from "react";
 import {
   AddRounded,
+  AssessmentOutlined,
   DeleteOutlineRounded,
   Inventory2Outlined,
 } from "@mui/icons-material";
@@ -22,7 +23,6 @@ import {
 } from "@mui/material";
 import { useAuth } from "../../contexts/AuthContext";
 import { supabase } from "../../lib/supabase";
-import CurrencyTextField from "../common/CurrencyTextField";
 
 type InventoryItem = {
   id: string;
@@ -31,6 +31,13 @@ type InventoryItem = {
   stock_unit_id: string;
 };
 type InventoryUnit = { id: string; name: string; symbol: string };
+type AddonHppOption = {
+  id: string;
+  name: string;
+  group_name: string;
+  ingredients: Array<{ inventory_item_id: string; quantity: string }>;
+};
+type HppEstimate = { value: number | null; message: string };
 type MenuVariant = { id: string; name: string; is_active: boolean };
 type InventorySaveContext = { menuItemId: string; variantIdMap?: Record<string, string> };
 type IngredientDraft = {
@@ -45,23 +52,39 @@ type PackagingDraft = {
   unit_price: string;
 };
 
+const formatHppCurrency = (value: number) =>
+  new Intl.NumberFormat("id-ID", {
+    style: "currency",
+    currency: "IDR",
+    maximumFractionDigits: 0,
+  }).format(value);
+
 const MenuInventorySettings = ({
   restaurantId,
   menuItemId,
   saveHandlerRef,
   draftMode = false,
   draftVariants = [],
+  section = "recipe",
+  categoryId = null,
+  categoryName = "",
 }: {
   restaurantId: string;
   menuItemId: string;
   saveHandlerRef?: MutableRefObject<((context?: InventorySaveContext) => Promise<boolean>) | null>;
   draftMode?: boolean;
   draftVariants?: MenuVariant[];
+  section?: "recipe" | "packaging" | "hpp";
+  categoryId?: string | null;
+  categoryName?: string;
 }) => {
   const { user } = useAuth();
   const [inventoryItems, setInventoryItems] = useState<InventoryItem[]>([]);
   const [units, setUnits] = useState<InventoryUnit[]>([]);
   const [variants, setVariants] = useState<MenuVariant[]>([]);
+  const [averageCostByItem, setAverageCostByItem] = useState<Record<string, number>>({});
+  const [addonHppOptions, setAddonHppOptions] = useState<AddonHppOption[]>([]);
+  const [hppLoadError, setHppLoadError] = useState("");
   const [recipeId, setRecipeId] = useState<string | null>(null);
   const [ingredients, setIngredients] = useState<IngredientDraft[]>([]);
   const [variantIngredients, setVariantIngredients] = useState<
@@ -73,9 +96,6 @@ const MenuInventorySettings = ({
   );
   const [originalVariantIngredientIds, setOriginalVariantIngredientIds] =
     useState<Record<string, string[]>>({});
-  const [originalPackagingIds, setOriginalPackagingIds] = useState<string[]>(
-    [],
-  );
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState<{
     message: string;
@@ -85,6 +105,7 @@ const MenuInventorySettings = ({
   const load = useCallback(async () => {
     setLoading(true);
     setNotice(null);
+    setHppLoadError("");
     const itemAndUnitResults = await Promise.all([
         supabase
           .from("inventory_items")
@@ -109,11 +130,40 @@ const MenuInventorySettings = ({
     setInventoryItems((itemsResult.data ?? []) as InventoryItem[]);
     setUnits((unitsResult.data ?? []) as InventoryUnit[]);
     if (draftMode) {
+      const balancesResult = await supabase.from("inventory_stock_balances").select("inventory_item_id, average_unit_cost").eq("restaurant_id", restaurantId);
+      if (balancesResult.error) {
+        setAverageCostByItem({});
+        setHppLoadError("Modal rata-rata stok gagal dimuat. Estimasi HPP belum tersedia.");
+      } else {
+        setAverageCostByItem(Object.fromEntries((balancesResult.data ?? []).map((balance) => [balance.inventory_item_id, Number(balance.average_unit_cost)])));
+      }
+      if (categoryId) {
+        const { data, error } = await supabase.from("menu_category_packaging_components").select("id, inventory_item_id, quantity, unit_price").eq("restaurant_id", restaurantId).eq("category_id", categoryId).eq("service_type", "takeaway").order("sort_order");
+        if (error) setNotice({ message: error.message, severity: "error" });
+        else setPackaging((data ?? []).map((row) => ({ id: row.id, inventory_item_id: row.inventory_item_id, quantity: String(row.quantity), unit_price: String(row.unit_price) })));
+      } else setPackaging([]);
       setVariants(draftVariants.filter((variant) => variant.is_active));
       setLoading(false);
       return;
     }
-    const [recipeResult, packagingResult, variantsResult] = await Promise.all([
+    const balancesResult = await supabase
+      .from("inventory_stock_balances")
+      .select("inventory_item_id, average_unit_cost")
+      .eq("restaurant_id", restaurantId);
+    if (balancesResult.error) {
+      setAverageCostByItem({});
+      setHppLoadError("Modal rata-rata stok gagal dimuat. Estimasi HPP belum tersedia.");
+    } else {
+      setAverageCostByItem(
+        Object.fromEntries(
+          (balancesResult.data ?? []).map((balance) => [
+            balance.inventory_item_id,
+            Number(balance.average_unit_cost),
+          ]),
+        ),
+      );
+    }
+    const [recipeResult, packagingResult, variantsResult, addonGroupsLinkResult] = await Promise.all([
         supabase
           .from("menu_item_recipes")
           .select("id")
@@ -122,13 +172,13 @@ const MenuInventorySettings = ({
           .eq("is_default", true)
           .eq("is_active", true)
           .maybeSingle(),
-        supabase
-          .from("menu_item_packaging_components")
+        categoryId ? supabase
+          .from("menu_category_packaging_components")
           .select("id, inventory_item_id, quantity, unit_price")
           .eq("restaurant_id", restaurantId)
-          .eq("menu_item_id", menuItemId)
+          .eq("category_id", categoryId)
           .eq("service_type", "takeaway")
-          .order("sort_order"),
+          .order("sort_order") : Promise.resolve({ data: [], error: null }),
         supabase
           .from("menu_variants")
           .select("id, name, is_active")
@@ -136,6 +186,11 @@ const MenuInventorySettings = ({
           .eq("menu_item_id", menuItemId)
           .eq("is_active", true)
           .order("sort_order"),
+        supabase
+          .from("menu_item_addon_groups")
+          .select("addon_group_id")
+          .eq("restaurant_id", restaurantId)
+          .eq("menu_item_id", menuItemId),
       ]);
 
     const firstError = recipeResult.error ??
@@ -171,6 +226,66 @@ const MenuInventorySettings = ({
       setNotice({ message: error?.message ?? "Resep varian gagal dimuat.", severity: "error" });
       setLoading(false);
       return;
+    }
+
+    const addonGroupIds = (addonGroupsLinkResult.data ?? []).map((row) => row.addon_group_id);
+    let addonGroups: Array<{ id: string; name: string }> = [];
+    let addons: Array<{ id: string; name: string; addon_group_id: string }> = [];
+    let addonDataFailed = Boolean(addonGroupsLinkResult.error);
+    if (!addonDataFailed && addonGroupIds.length) {
+      const [addonGroupsResult, addonsResult] = await Promise.all([
+        supabase
+          .from("menu_addon_groups")
+          .select("id, name")
+          .eq("restaurant_id", restaurantId)
+          .in("id", addonGroupIds),
+        supabase
+          .from("menu_addons")
+          .select("id, name, addon_group_id")
+          .eq("restaurant_id", restaurantId)
+          .eq("is_active", true)
+          .in("addon_group_id", addonGroupIds)
+          .order("sort_order"),
+      ]);
+      addonDataFailed = Boolean(addonGroupsResult.error || addonsResult.error);
+      if (!addonDataFailed) {
+        addonGroups = addonGroupsResult.data ?? [];
+        addons = addonsResult.data ?? [];
+      }
+    }
+    if (addonDataFailed) {
+      setHppLoadError("Data add-on belum dapat dimuat untuk estimasi HPP.");
+      setAddonHppOptions([]);
+    } else {
+      const addonIds = addons.map((addon) => addon.id);
+      const addonComponentsResult = addonIds.length
+        ? await supabase
+            .from("menu_addon_recipe_components")
+            .select("menu_addon_id, inventory_item_id, quantity")
+            .eq("restaurant_id", restaurantId)
+            .in("menu_addon_id", addonIds)
+        : { data: [], error: null };
+      if (addonComponentsResult.error) {
+        setHppLoadError("Komposisi add-on belum dapat dimuat untuk estimasi HPP.");
+        setAddonHppOptions([]);
+      } else {
+        const addonGroupNameById = new Map(
+          addonGroups.map((group) => [group.id, group.name]),
+        );
+        setAddonHppOptions(
+          addons.map((addon) => ({
+            id: addon.id,
+            name: addon.name,
+            group_name: addonGroupNameById.get(addon.addon_group_id) ?? "Add-on",
+            ingredients: (addonComponentsResult.data ?? [])
+              .filter((component) => component.menu_addon_id === addon.id)
+              .map((component) => ({
+                inventory_item_id: component.inventory_item_id,
+                quantity: String(component.quantity),
+              })),
+          })),
+        );
+      }
     }
 
     const nextIngredients = (componentsResult.data ?? []).map((row) => ({
@@ -211,9 +326,8 @@ const MenuInventorySettings = ({
         ]),
       ),
     );
-    setOriginalPackagingIds(nextPackaging.flatMap((row) => row.id ?? []));
     setLoading(false);
-  }, [draftMode, menuItemId, restaurantId]);
+  }, [categoryId, draftMode, menuItemId, restaurantId]);
 
   useEffect(() => {
     if (draftMode) setVariants(draftVariants.filter((variant) => variant.is_active));
@@ -240,12 +354,6 @@ const MenuInventorySettings = ({
     const cleanIngredients = ingredients.filter(
       (row) => row.inventory_item_id && Number(row.quantity) > 0,
     );
-    const cleanPackaging = packaging.filter(
-      (row) =>
-        row.inventory_item_id &&
-        Number(row.quantity) > 0 &&
-        Number(row.unit_price) >= 0,
-    );
     const cleanVariantIngredients = Object.fromEntries(
       variants.map((variant) => [
         variant.id,
@@ -257,9 +365,7 @@ const MenuInventorySettings = ({
     const duplicateIngredient =
       new Set(cleanIngredients.map((row) => row.inventory_item_id)).size !==
       cleanIngredients.length;
-    const duplicatePackaging =
-      new Set(cleanPackaging.map((row) => row.inventory_item_id)).size !==
-      cleanPackaging.length;
+    const duplicatePackaging = false;
     const duplicateVariantIngredient = variants.some((variant) => {
       const rows = cleanVariantIngredients[variant.id];
       return (
@@ -275,7 +381,6 @@ const MenuInventorySettings = ({
     }
     if (
       cleanIngredients.length !== ingredients.length ||
-      cleanPackaging.length !== packaging.length ||
       variants.some(
         (variant) =>
           cleanVariantIngredients[variant.id].length !==
@@ -391,51 +496,9 @@ const MenuInventorySettings = ({
       }
     }
 
-    const packageRows = cleanPackaging.map((row, index) => ({
-      ...(row.id ? { id: row.id } : {}),
-      restaurant_id: restaurantId,
-          menu_item_id: targetMenuItemId,
-      inventory_item_id: row.inventory_item_id,
-      service_type: "takeaway" as const,
-      quantity: Number(row.quantity),
-      unit_price: Number(row.unit_price),
-      is_default: true,
-      is_optional: false,
-      sort_order: index * 10,
-    }));
-    if (packageRows.length) {
-      const { error } = await supabase
-        .from("menu_item_packaging_components")
-        .upsert(packageRows, {
-          onConflict:
-            "restaurant_id,menu_item_id,inventory_item_id,service_type",
-        });
-      if (error) {
-        setNotice({ message: error.message, severity: "error" });
-          return false;
-      }
-    }
-    const retainedPackageIds = new Set(
-      packageRows.flatMap((row) => row.id ?? []),
-    );
-    const removedPackageIds = originalPackagingIds.filter(
-      (id) => !retainedPackageIds.has(id),
-    );
-    if (removedPackageIds.length) {
-      const { error } = await supabase
-        .from("menu_item_packaging_components")
-        .delete()
-        .eq("restaurant_id", restaurantId)
-        .in("id", removedPackageIds);
-      if (error) {
-        setNotice({ message: error.message, severity: "error" });
-          return false;
-      }
-    }
-
     await load();
     setNotice({
-      message: "Resep utama, resep varian, dan kemasan takeaway berhasil disimpan.",
+      message: "Resep utama dan resep varian berhasil disimpan.",
       severity: "success",
     });
     return true;
@@ -456,11 +519,49 @@ const MenuInventorySettings = ({
         { inventory_item_id: "", quantity: "1" },
       ],
     }));
-  const addPackaging = () =>
-    setPackaging((current) => [
-      ...current,
-      { inventory_item_id: "", quantity: "1", unit_price: "0" },
-    ]);
+
+  const estimateHpp = (
+    rows: Array<{ inventory_item_id: string; quantity: string }>,
+    emptyMessage = "Komposisi belum diatur.",
+  ): HppEstimate => {
+    if (!rows.length) return { value: null, message: emptyMessage };
+    if (rows.some((row) => !row.inventory_item_id || !Number.isFinite(Number(row.quantity)) || Number(row.quantity) <= 0)) {
+      return { value: null, message: "Lengkapi stok dan jumlah komponennya." };
+    }
+    const missingCosts = [...new Set(rows
+      .filter((row) => !Number.isFinite(averageCostByItem[row.inventory_item_id]) || (averageCostByItem[row.inventory_item_id] ?? 0) <= 0)
+      .map((row) => itemsById.get(row.inventory_item_id)?.name ?? "Stok"))];
+    if (missingCosts.length) {
+      return { value: null, message: `Modal belum tercatat: ${missingCosts.join(", ")}.` };
+    }
+    return {
+      value: rows.reduce((total, row) => total + Number(row.quantity) * averageCostByItem[row.inventory_item_id], 0),
+      message: "Modal rata-rata stok saat ini",
+    };
+  };
+
+  const baseHpp = estimateHpp(ingredients, "Resep utama belum diatur.");
+  const packagingHpp = estimateHpp(packaging, "Kemasan takeaway belum diatur.");
+  const combineHpp = (recipe: HppEstimate, packagingCost: HppEstimate): HppEstimate => {
+    if (recipe.value === null) return recipe;
+    if (packagingCost.value === null) return packagingCost;
+    return { value: recipe.value + packagingCost.value, message: "Termasuk resep dan kemasan per porsi" };
+  };
+  const takeawayHpp = combineHpp(baseHpp, packagingHpp);
+  const estimateVariantHpp = (variant: MenuVariant): HppEstimate => {
+    if (baseHpp.value === null) return baseHpp;
+    const additions = variantIngredients[variant.id] ?? [];
+    if (additions.some((row) => !row.inventory_item_id || !Number.isFinite(Number(row.quantity)) || Number(row.quantity) === 0)) {
+      return { value: null, message: "Lengkapi stok dan jumlah tambahan varian." };
+    }
+    const quantities = new Map<string, number>();
+    ingredients.forEach((row) => quantities.set(row.inventory_item_id, (quantities.get(row.inventory_item_id) ?? 0) + Number(row.quantity)));
+    additions.forEach((row) => quantities.set(row.inventory_item_id, (quantities.get(row.inventory_item_id) ?? 0) + Number(row.quantity)));
+    if ([...quantities.values()].some((quantity) => quantity < 0)) {
+      return { value: null, message: "Periksa jumlah resep tambahan varian." };
+    }
+    return estimateHpp([...quantities.entries()].filter(([, quantity]) => quantity > 0).map(([inventory_item_id, quantity]) => ({ inventory_item_id, quantity: String(quantity) })), "Resep utama belum diatur.");
+  };
 
   if (loading)
     return (
@@ -482,7 +583,79 @@ const MenuInventorySettings = ({
         order takeaway.
       </Alert>
 
-      <Card variant="outlined" sx={{ borderRadius: 2.5 }}>
+      {section === "hpp" && (
+        <Card variant="outlined" sx={{ borderRadius: 2.5, borderColor: "#ead9c6", background: "linear-gradient(135deg, #fffaf4 0%, #fff 72%)" }}>
+          <CardContent>
+            <Stack direction="row" spacing={1} sx={{ alignItems: "center", mb: 0.5 }}>
+              <AssessmentOutlined sx={{ color: "#a64b0b" }} />
+              <Typography variant="h6" sx={{ fontWeight: 850 }}>Estimasi HPP</Typography>
+            </Stack>
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+              Estimasi biaya per porsi berdasarkan modal rata-rata stok. Add-on dihitung terpisah karena bersifat pilihan.
+            </Typography>
+            {hppLoadError && <Alert severity="warning" sx={{ mb: 1.5 }}>{hppLoadError}</Alert>}
+            <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "repeat(2, minmax(0, 1fr))" }, gap: 1.25 }}>
+              {[
+                { title: "Dine-in · Reguler", estimate: baseHpp },
+                { title: "Takeaway · Reguler", estimate: takeawayHpp },
+              ].map(({ title, estimate }) => (
+                <Box key={title} sx={{ p: 1.6, borderRadius: 2, border: "1px solid #eee7df", bgcolor: "rgba(255,255,255,.8)" }}>
+                  <Typography variant="body2" color="text.secondary">{title}</Typography>
+                  <Typography variant="h5" sx={{ mt: 0.35, fontWeight: 900, color: estimate.value === null ? "text.secondary" : "#8f410d" }}>
+                    {estimate.value === null ? "—" : formatHppCurrency(estimate.value)}
+                  </Typography>
+                  <Typography variant="caption" color="text.secondary">{estimate.message}</Typography>
+                </Box>
+              ))}
+            </Box>
+
+            {variants.length > 0 && (
+              <Box sx={{ mt: 2 }}>
+                <Typography variant="subtitle2" sx={{ fontWeight: 800, mb: 0.75 }}>HPP varian</Typography>
+                <Stack spacing={0.75}>
+                  {variants.map((variant) => {
+                    const dineIn = estimateVariantHpp(variant);
+                    const takeaway = combineHpp(dineIn, packagingHpp);
+                    return (
+                      <Stack key={variant.id} direction={{ xs: "column", sm: "row" }} spacing={0.5} sx={{ justifyContent: "space-between", borderBottom: "1px solid #f0e9e1", pb: 0.75 }}>
+                        <Typography variant="body2" sx={{ fontWeight: 700 }}>{variant.name}</Typography>
+                        <Typography variant="body2" color="text.secondary" sx={{ textAlign: { sm: "right" } }}>
+                          Dine-in {dineIn.value === null ? `— (${dineIn.message})` : formatHppCurrency(dineIn.value)}
+                          {" · "}Takeaway {takeaway.value === null ? `— (${takeaway.message})` : formatHppCurrency(takeaway.value)}
+                        </Typography>
+                      </Stack>
+                    );
+                  })}
+                </Stack>
+              </Box>
+            )}
+
+            {addonHppOptions.length > 0 && (
+              <Box sx={{ mt: 2 }}>
+                <Typography variant="subtitle2" sx={{ fontWeight: 800, mb: 0.75 }}>Tambahan HPP add-on</Typography>
+                <Stack spacing={0.75}>
+                  {addonHppOptions.map((addon) => {
+                    const estimate = estimateHpp(addon.ingredients, "Komposisi stok add-on belum diatur.");
+                    return (
+                      <Stack key={addon.id} direction="row" spacing={1} sx={{ justifyContent: "space-between", borderBottom: "1px solid #f0e9e1", pb: 0.75 }}>
+                        <Box>
+                          <Typography variant="body2" sx={{ fontWeight: 700 }}>{addon.name}</Typography>
+                          <Typography variant="caption" color="text.secondary">{addon.group_name}</Typography>
+                        </Box>
+                        <Typography variant="body2" sx={{ fontWeight: 750, textAlign: "right" }}>
+                          {estimate.value === null ? `— (${estimate.message})` : formatHppCurrency(estimate.value)}
+                        </Typography>
+                      </Stack>
+                    );
+                  })}
+                </Stack>
+              </Box>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {section === "recipe" && <Card variant="outlined" sx={{ borderRadius: 2.5 }}>
         <CardContent>
           <Stack
             direction={{ xs: "column", sm: "row" }}
@@ -582,9 +755,9 @@ const MenuInventorySettings = ({
             </Stack>
           )}
         </CardContent>
-      </Card>
+      </Card>}
 
-      <Card variant="outlined" sx={{ borderRadius: 2.5 }}>
+      {section === "recipe" && <Card variant="outlined" sx={{ borderRadius: 2.5 }}>
         <CardContent>
           <Typography variant="h6" sx={{ fontWeight: 850 }}>
             Resep tambahan per varian
@@ -727,9 +900,9 @@ const MenuInventorySettings = ({
             </Stack>
           )}
         </CardContent>
-      </Card>
+      </Card>}
 
-      <Card variant="outlined" sx={{ borderRadius: 2.5 }}>
+      {section === "packaging" && <Card variant="outlined" sx={{ borderRadius: 2.5 }}>
         <CardContent>
           <Stack
             direction={{ xs: "column", sm: "row" }}
@@ -741,17 +914,14 @@ const MenuInventorySettings = ({
                 Kemasan takeaway
               </Typography>
               <Typography variant="body2" color="text.secondary">
-                Atur jumlah kemasan per porsi dan harga yang dibebankan ke pelanggan.
+                {categoryName ? `Mengikuti pengaturan kategori ${categoryName}.` : "Kemasan mengikuti kategori produk."} Pengaturan dilakukan di submenu Kemasan.
               </Typography>
             </Box>
-            <Button startIcon={<AddRounded />} onClick={addPackaging}>
-              Tambah kemasan
-            </Button>
           </Stack>
 
           {packaging.length === 0 ? (
             <Typography color="text.secondary" sx={{ py: 3, textAlign: "center" }}>
-              Belum ada kemasan takeaway untuk menu ini.
+              Belum ada kemasan takeaway untuk kategori ini. Atur kemasan di submenu Kemasan.
             </Typography>
           ) : (
             <Stack spacing={1.25} sx={{ mt: 2 }}>
@@ -759,83 +929,17 @@ const MenuInventorySettings = ({
                 const item = itemsById.get(row.inventory_item_id);
                 const unit = item ? unitsById.get(item.stock_unit_id) : null;
                 return (
-                  <Stack
-                    key={row.id ?? `packaging-${index}`}
-                    direction={{ xs: "column", sm: "row" }}
-                    spacing={1}
-                    sx={{ alignItems: { sm: "center" } }}
-                  >
-                    <FormControl size="small" fullWidth>
-                      <InputLabel id={`packaging-item-${index}`}>Kemasan inventory</InputLabel>
-                      <Select
-                        labelId={`packaging-item-${index}`}
-                        label="Kemasan inventory"
-                        value={row.inventory_item_id}
-                        onChange={(event) =>
-                          setPackaging((current) =>
-                            current.map((entry, entryIndex) =>
-                              entryIndex === index
-                                ? { ...entry, id: undefined, inventory_item_id: event.target.value }
-                                : entry,
-                            ),
-                          )
-                        }
-                      >
-                        {inventoryItems
-                          .filter(
-                            (candidate) =>
-                              candidate.item_type === "packaging" ||
-                              candidate.id === row.inventory_item_id,
-                          )
-                          .map((candidate) => (
-                            <MenuItem key={candidate.id} value={candidate.id}>
-                              {candidate.name}
-                            </MenuItem>
-                          ))}
-                      </Select>
-                    </FormControl>
-                    <TextField
-                      size="small"
-                      label={`Jumlah${unit?.symbol ? ` (${unit.symbol})` : ""}`}
-                      type="number"
-                      value={row.quantity}
-                      onChange={(event) =>
-                        setPackaging((current) =>
-                          current.map((entry, entryIndex) =>
-                            entryIndex === index
-                              ? { ...entry, quantity: event.target.value }
-                              : entry,
-                          ),
-                        )
-                      }
-                      slotProps={{ htmlInput: { min: 0.0001, step: 0.0001 } }}
-                      sx={{ minWidth: { sm: 145 } }}
-                    />
-                    <CurrencyTextField
-                      size="small"
-                      label="Harga per unit (Rp)"
-                      value={row.unit_price}
-                      onValueChange={(unit_price) => setPackaging((current) => current.map((entry, entryIndex) => entryIndex === index ? { ...entry, unit_price } : entry))}
-                      sx={{ minWidth: { sm: 175 } }}
-                    />
-                    <IconButton
-                      aria-label="Hapus kemasan takeaway"
-                      color="error"
-                      onClick={() =>
-                        setPackaging((current) =>
-                          current.filter((_, entryIndex) => entryIndex !== index),
-                        )
-                      }
-                    >
-                      <DeleteOutlineRounded />
-                    </IconButton>
+                  <Stack key={row.id ?? `packaging-${index}`} direction="row" spacing={1} sx={{ alignItems: "center", p: 1.25, border: "1px solid #eee7df", borderRadius: 2 }}>
+                    <Inventory2Outlined color="warning" />
+                    <Box sx={{ flex: 1 }}><Typography sx={{ fontWeight: 750 }}>{item?.name ?? "Kemasan"}</Typography><Typography variant="caption" color="text.secondary">{row.quantity} {unit?.symbol ?? "unit"} per porsi</Typography></Box>
+                    <Typography sx={{ fontWeight: 750 }}>{formatHppCurrency(Number(row.quantity) * Number(row.unit_price))}/porsi</Typography>
                   </Stack>
                 );
               })}
             </Stack>
           )}
         </CardContent>
-      </Card>
+      </Card>}
 
     </Stack>
   );

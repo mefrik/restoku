@@ -16,6 +16,7 @@ import RestaurantModulePlaceholder from "../components/restaurant/RestaurantModu
 import MenuCategories from "../components/restaurant/MenuCategories";
 import MenuItems from "../components/restaurant/MenuItems";
 import MenuAddons from "../components/restaurant/MenuAddons";
+import MenuPackaging from "../components/restaurant/MenuPackaging";
 import RestaurantTabs from "../components/restaurant/RestaurantTabs";
 import RestaurantOperations from "../components/restaurant/RestaurantOperations";
 import RestaurantInventory from "../components/restaurant/RestaurantInventory";
@@ -37,18 +38,23 @@ interface Restaurant {
 
 interface MenuManagementProps {
   restaurantId: string;
+  permissionCodes: string[];
+  isOwner: boolean;
 }
 
-const MenuManagement = ({ restaurantId }: MenuManagementProps) => {
+const MenuManagement = ({ restaurantId, permissionCodes, isOwner }: MenuManagementProps) => {
   const [tab, setTab] = useState(0);
+  const canViewPackaging = isOwner || permissionCodes.includes("menu.packaging.view") || permissionCodes.includes("menu.packaging.create") || permissionCodes.includes("menu.packaging.update");
+  const tabs = [{ value: 0, label: "Produk" }, { value: 1, label: "Kategori" }, { value: 2, label: "Add-on" }, ...(canViewPackaging ? [{ value: 3, label: "Kemasan" }] : [])];
 
   return (
     <Box>
-      <Box sx={{ mb: 2.5 }}><RestaurantTabs value={tab} onChange={setTab} ariaLabel="Bagian menu" tabs={[{ value: 0, label: "Produk" }, { value: 1, label: "Kategori" }, { value: 2, label: "Add-on" }]} /></Box>
+      <Box sx={{ mb: 2.5 }}><RestaurantTabs value={tab} onChange={setTab} ariaLabel="Bagian menu" tabs={tabs} /></Box>
 
       {tab === 0 && <MenuItems restaurantId={restaurantId} />}
       {tab === 1 && <MenuCategories restaurantId={restaurantId} />}
       {tab === 2 && <MenuAddons restaurantId={restaurantId} />}
+      {tab === 3 && canViewPackaging && <MenuPackaging restaurantId={restaurantId} />}
     </Box>
   );
 };
@@ -300,7 +306,7 @@ const RestaurantDashboardPage = () => {
         </Alert>
       ) : null}
 
-      {!section && allowedSections.includes("") && <RestaurantOverview restaurantId={restaurant.id} canViewInventory={isRestaurantOwner || permissionCodes.some((code) => ["inventory.view", "inventory.stock.view"].includes(code))} canViewOrders={allowedSections.includes("pesanan")} canViewMenu={allowedSections.includes("menu")} canOpenCashier={allowedSections.includes("kasir")} canViewKitchen={allowedSections.includes("dapur")} />}
+      {!section && allowedSections.includes("") && <RestaurantOverview restaurantId={restaurant.id} canViewInventory={isRestaurantOwner || permissionCodes.some((code) => ["inventory.view", "inventory.stock.view"].includes(code))} canViewOrders={allowedSections.includes("pesanan")} canViewMenu={allowedSections.includes("menu")} canOpenCashier={allowedSections.includes("kasir")} canViewKitchen={allowedSections.includes("dapur")} operationalMode={operationalMode} />}
 
       {section === "kasir" && allowedSections.includes("kasir") && (
         <RestaurantOperations restaurantId={restaurant.id} mode="pos" operationalMode={operationalMode} restaurantName={restaurant.name} restaurantAddress={restaurant.address} restaurantCity={restaurant.city} restaurantPhone={restaurant.phone} />
@@ -315,7 +321,7 @@ const RestaurantDashboardPage = () => {
       )}
 
       {section === "menu" && allowedSections.includes("menu") && (
-        <MenuManagement restaurantId={restaurant.id} />
+        <MenuManagement restaurantId={restaurant.id} permissionCodes={permissionCodes} isOwner={isRestaurantOwner} />
       )}
 
       {section === "inventori" && allowedSections.includes("inventori") && (

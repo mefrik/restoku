@@ -25,6 +25,8 @@ import CloudDoneOutlinedIcon from "@mui/icons-material/CloudDoneOutlined";
 import CloudOffOutlinedIcon from "@mui/icons-material/CloudOffOutlined";
 import CloudQueueOutlinedIcon from "@mui/icons-material/CloudQueueOutlined";
 import SyncRoundedIcon from "@mui/icons-material/SyncRounded";
+import FullscreenRoundedIcon from "@mui/icons-material/FullscreenRounded";
+import FullscreenExitRoundedIcon from "@mui/icons-material/FullscreenExitRounded";
 import { supabase } from "../../lib/supabase";
 import {
   emptyOfflineSyncStatus,
@@ -68,6 +70,8 @@ const RestaurantLayout = ({
   const isMobile = useMediaQuery(theme.breakpoints.down("md"));
   const [mobileOpen, setMobileOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [fullscreenError, setFullscreenError] = useState("");
   const [now, setNow] = useState(() => new Date());
   const [isOnline, setIsOnline] = useState(
     () => typeof navigator === "undefined" || navigator.onLine,
@@ -80,6 +84,12 @@ const RestaurantLayout = ({
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 1_000);
     return () => window.clearInterval(timer);
+  }, []);
+  useEffect(() => {
+    const updateFullscreen = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener("fullscreenchange", updateFullscreen);
+    updateFullscreen();
+    return () => document.removeEventListener("fullscreenchange", updateFullscreen);
   }, []);
   useEffect(() => {
     const updateOnlineStatus = () => setIsOnline(navigator.onLine);
@@ -163,6 +173,20 @@ const RestaurantLayout = ({
   const activeDescription = pageDescription[section ?? ""] ?? "Kelola operasional restoranmu dengan mudah.";
   const compactSidebar = !isMobile && sidebarCollapsed;
   const currentDrawerWidth = compactSidebar ? 88 : drawerWidth;
+  const toggleFullscreen = async () => {
+    setFullscreenError("");
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      } else if (document.documentElement.requestFullscreen) {
+        await document.documentElement.requestFullscreen();
+      } else {
+        setFullscreenError("Browser ini belum mendukung mode layar penuh.");
+      }
+    } catch {
+      setFullscreenError("Mode layar penuh tidak dapat diaktifkan oleh browser.");
+    }
+  };
   const handleLogout = async () => {
     setLogoutError("");
     const { error } = await supabase.auth.signOut();
@@ -217,6 +241,7 @@ const RestaurantLayout = ({
     </Box>
     <Box sx={{ flexGrow: 1 }} />
     <Box sx={{ px: compactSidebar ? .75 : 1.5, pb: 1.2, pt: 1, borderTop: "1px solid #303235" }}>
+      <Tooltip title={compactSidebar ? (isFullscreen ? "Keluar layar penuh" : "Layar penuh") : ""} placement="right" arrow><ListItemButton onClick={() => void toggleFullscreen()} aria-pressed={isFullscreen} sx={{ minHeight: 46, mb: .4, px: compactSidebar ? 0 : 1.5, borderRadius: 2, justifyContent: compactSidebar ? "center" : "flex-start", color: isFullscreen ? "#f0b477" : "#c8b7a8", "&:hover": { bgcolor: "#232528", color: "#f0b477" }, "& .MuiListItemIcon-root": { minWidth: compactSidebar ? 0 : 38, color: "inherit", justifyContent: "center" }, "& .MuiListItemText-root": { minWidth: 0, maxWidth: compactSidebar ? 0 : 180, overflow: "hidden", whiteSpace: "nowrap", opacity: compactSidebar ? 0 : 1, m: compactSidebar ? 0 : undefined, transition: "max-width 220ms ease, opacity 150ms ease" } }}><ListItemIcon>{isFullscreen ? <FullscreenExitRoundedIcon /> : <FullscreenRoundedIcon />}</ListItemIcon><ListItemText primary={isFullscreen ? "Keluar layar penuh" : "Layar penuh"} /></ListItemButton></Tooltip>
       {isOwner && <Tooltip title={compactSidebar ? "Kembali ke restoran" : ""} placement="right" arrow><ListItemButton onClick={() => { navigate("/restaurants"); setMobileOpen(false); }} sx={{ minHeight: 46, mb: .4, px: compactSidebar ? 0 : 1.5, borderRadius: 2, justifyContent: compactSidebar ? "center" : "flex-start", color: "#c8b7a8", "&:hover": { bgcolor: "#232528", color: "#f0b477" }, "& .MuiListItemIcon-root": { minWidth: compactSidebar ? 0 : 38, color: "inherit", justifyContent: "center" }, "& .MuiListItemText-root": { minWidth: 0, maxWidth: compactSidebar ? 0 : 180, overflow: "hidden", whiteSpace: "nowrap", opacity: compactSidebar ? 0 : 1, m: compactSidebar ? 0 : undefined, transition: "max-width 220ms ease, opacity 150ms ease" } }}><ListItemIcon><StorefrontOutlinedIcon /></ListItemIcon><ListItemText primary="Kembali ke restoran" /></ListItemButton></Tooltip>}
       <Tooltip title={compactSidebar ? "Keluar" : ""} placement="right" arrow><ListItemButton onClick={() => void handleLogout()} sx={{ minHeight: 46, px: compactSidebar ? 0 : 1.5, borderRadius: 2, justifyContent: compactSidebar ? "center" : "flex-start", color: "#d3a18f", transition: "background-color 180ms ease", "&:hover": { bgcolor: "rgba(190,76,57,.14)", color: "#f0a995" }, "& .MuiListItemIcon-root": { minWidth: compactSidebar ? 0 : 38, color: "inherit", justifyContent: "center" }, "& .MuiListItemText-root": { minWidth: 0, maxWidth: compactSidebar ? 0 : 180, overflow: "hidden", whiteSpace: "nowrap", opacity: compactSidebar ? 0 : 1, m: compactSidebar ? 0 : undefined, transition: "max-width 220ms ease, opacity 150ms ease" } }}><ListItemIcon><LogoutRoundedIcon /></ListItemIcon><ListItemText primary="Keluar" /></ListItemButton></Tooltip>
     </Box>
@@ -224,7 +249,7 @@ const RestaurantLayout = ({
 
   return <Box sx={{ display: "flex", minHeight: "100vh", bgcolor: "#F7F8FA" }}>
     <Drawer variant={isMobile ? "temporary" : "permanent"} open={!isMobile || mobileOpen} onClose={() => setMobileOpen(false)} ModalProps={{ keepMounted: true }} sx={{ width: isMobile ? undefined : currentDrawerWidth, flexShrink: 0, transition: "width 260ms cubic-bezier(.2,.8,.2,1)", "& .MuiDrawer-paper": { width: compactSidebar ? 64 : 260, height: "calc(100% - 24px)", top: 12, left: 12, boxSizing: "border-box", border: "1px solid #303235", borderRadius: "24px", overflow: "visible", bgcolor: "#17191c", boxShadow: "0 18px 50px rgba(20,18,16,.14)", transition: "width 260ms cubic-bezier(.2,.8,.2,1)" } }}>{drawer}{!isMobile && <IconButton size="small" aria-label={compactSidebar ? "Perlebar sidebar" : "Ciutkan sidebar"} onClick={() => setSidebarCollapsed((value) => !value)} sx={{ position: "absolute", top: "50%", right: -14, zIndex: 1301, transform: "translateY(-50%)", width: 34, height: 44, color: "#c8b7a8", bgcolor: "#17191c", border: "1px solid #303235", borderLeft: "none", borderRadius: "0 14px 14px 0", boxShadow: "5px 5px 14px rgba(20,18,16,.16)", transition: "right 180ms ease, color 180ms ease, box-shadow 180ms ease", "&:hover": { bgcolor: "#17191c", color: "#f0b477", boxShadow: "7px 7px 17px rgba(20,18,16,.2)" } }}>{compactSidebar ? <ChevronRightRoundedIcon fontSize="small" /> : <ChevronLeftRoundedIcon fontSize="small" />}</IconButton>}</Drawer>
-    <Box component="main" sx={{ minWidth: 0, flexGrow: 1 }}>{logoutError && <Alert severity="error" onClose={() => setLogoutError("")} sx={{ mx: 2, mt: 1 }}>{logoutError}</Alert>}
+    <Box component="main" sx={{ minWidth: 0, flexGrow: 1 }}>{logoutError && <Alert severity="error" onClose={() => setLogoutError("")} sx={{ mx: 2, mt: 1 }}>{logoutError}</Alert>}{fullscreenError && <Alert severity="error" onClose={() => setFullscreenError("")} sx={{ mx: 2, mt: 1 }}>{fullscreenError}</Alert>}
       <AppBar position="sticky" color="inherit" elevation={0} sx={{ top: 12, mx: { xs: 1, sm: 1.5 }, mt: 1.5, width: "auto", border: "1px solid #E8E3DD", borderRadius: 3.5, bgcolor: "rgba(255,255,255,.94)", backdropFilter: "blur(12px)", boxShadow: "0 12px 34px rgba(56,39,25,.07)" }}>
         <Toolbar sx={{ minHeight: { xs: 82, sm: 68 }, px: { xs: 2, md: 3 }, gap: 1.5 }}>
           {isMobile && <IconButton aria-label="Buka navigasi" onClick={() => setMobileOpen(true)} edge="start" sx={{ color: "#334155" }}><MenuRoundedIcon /></IconButton>}

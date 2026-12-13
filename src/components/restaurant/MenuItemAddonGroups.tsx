@@ -12,6 +12,7 @@ import {
   DialogContent,
   DialogTitle,
   FormControlLabel,
+  TextField,
   Paper,
   Step,
   StepLabel,
@@ -70,6 +71,11 @@ const MenuItemAddonGroups = ({
   const [originalIds, setOriginalIds] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [newGroupName, setNewGroupName] = useState("");
+  const [newGroupDescription, setNewGroupDescription] = useState("");
+  const [newGroupMin, setNewGroupMin] = useState("0");
+  const [newGroupMax, setNewGroupMax] = useState("1");
 
   const [notification, setNotification] = useState<{
     message: string;
@@ -228,6 +234,43 @@ const MenuItemAddonGroups = ({
     else onClose();
   };
 
+  const handleCreateGroup = async () => {
+    if (!product || !newGroupName.trim()) return;
+    const minSelections = Number(newGroupMin);
+    const maxSelections = Number(newGroupMax);
+    if (!Number.isInteger(minSelections) || minSelections < 0 || !Number.isInteger(maxSelections) || maxSelections < 1 || maxSelections < minSelections) {
+      setNotification({ message: "Batas minimal dan maksimal pilihan tidak valid.", severity: "error" });
+      return;
+    }
+    setSaving(true);
+    const { data, error } = await supabase.from("menu_addon_groups").insert({
+      restaurant_id: restaurantId,
+      name: newGroupName.trim(),
+      description: newGroupDescription.trim() || null,
+      min_selections: minSelections,
+      max_selections: maxSelections,
+      is_active: true,
+      category_id: product.category_id ?? null,
+    }).select("id, name, description, min_selections, max_selections, is_active, category_id").single();
+    setSaving(false);
+    if (error || !data) {
+      setNotification({ message: error?.message ?? "Add-on gagal dibuat.", severity: "error" });
+      return;
+    }
+    const createdGroup = data as AddonGroup;
+    setGroups((current) => [...current, createdGroup].sort((a, b) => a.name.localeCompare(b.name, "id-ID", { sensitivity: "base" })));
+    const nextIds = [...selectedIds, createdGroup.id];
+    setSelectedIds(nextIds);
+    if (draftMode) onDraftChange?.(nextIds);
+    onSelectionChange?.([...groups, createdGroup].filter((group) => nextIds.includes(group.id)));
+    setNewGroupName("");
+    setNewGroupDescription("");
+    setNewGroupMin("0");
+    setNewGroupMax("1");
+    setCreateOpen(false);
+    setNotification({ message: `Add-on berhasil dibuat untuk kategori ${product.category_id ? "menu ini" : "semua kategori"}.`, severity: "success" });
+  };
+
   const PanelWrapper = (embedded ? Paper : Dialog) as ComponentType<any>;
 
   return (
@@ -246,7 +289,7 @@ const MenuItemAddonGroups = ({
 
         <DialogContent sx={embedded ? { p: "0 !important" } : undefined}>
           {creationStep && <Stepper activeStep={2} sx={{ pt: 1, pb: 2 }}>{["Data menu", "Varian", "Add-on"].map((label) => <Step key={label}><StepLabel>{label}</StepLabel></Step>)}</Stepper>}
-        {embedded && <Box sx={{ mb: 1.5 }}><Typography variant="subtitle1" sx={{ fontWeight: 850 }}>Pilih kelompok add-on</Typography><Typography variant="body2" color="text.secondary">Tandai opsi tambahan yang bisa dipilih untuk produk ini.</Typography></Box>}
+        {embedded && <Stack direction={{ xs: "column", sm: "row" }} spacing={1} sx={{ mb: 1.5, justifyContent: "space-between", alignItems: { sm: "center" } }}><Box><Typography variant="subtitle1" sx={{ fontWeight: 850 }}>Pilih kelompok add-on</Typography><Typography variant="body2" color="text.secondary">Tandai opsi tambahan yang bisa dipilih untuk produk ini.</Typography></Box><Button variant="contained" size="small" onClick={() => setCreateOpen(true)} disabled={loading || saving} sx={{ flexShrink: 0 }}>Tambah Add-on</Button></Stack>}
           {loading ? (
             <Stack sx={{ py: 4, alignItems: "center" }}>
               <CircularProgress />
@@ -283,6 +326,25 @@ const MenuItemAddonGroups = ({
           </Button>
         </DialogActions>}
       </PanelWrapper>
+
+      <Dialog open={createOpen} onClose={() => !saving && setCreateOpen(false)} fullWidth maxWidth="xs">
+        <DialogTitle sx={{ fontWeight: 850 }}>Tambah Add-on</DialogTitle>
+        <DialogContent>
+          <Stack spacing={1.5} sx={{ pt: 1 }}>
+            <Alert severity="info">Kategori otomatis mengikuti menu ini: {product?.category_id ? "kategori menu saat ini" : "semua kategori (menu belum memiliki kategori)"}.</Alert>
+            <TextField autoFocus required label="Nama Add-on" placeholder="Contoh: Tingkat pedas" value={newGroupName} onChange={(event) => setNewGroupName(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void handleCreateGroup(); } }} />
+            <TextField label="Deskripsi" value={newGroupDescription} onChange={(event) => setNewGroupDescription(event.target.value)} />
+            <Stack direction="row" spacing={1.5}>
+              <TextField fullWidth label="Pilihan minimum" type="number" value={newGroupMin} onChange={(event) => setNewGroupMin(event.target.value)} slotProps={{ htmlInput: { min: 0, step: 1 } }} />
+              <TextField fullWidth label="Pilihan maksimum" type="number" value={newGroupMax} onChange={(event) => setNewGroupMax(event.target.value)} slotProps={{ htmlInput: { min: 1, step: 1 } }} />
+            </Stack>
+          </Stack>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2 }}>
+          <Button onClick={() => setCreateOpen(false)} disabled={saving}>Batal</Button>
+          <Button variant="contained" onClick={() => void handleCreateGroup()} disabled={saving || !newGroupName.trim()}>{saving ? "Menyimpan…" : "Tambah & pilih"}</Button>
+        </DialogActions>
+      </Dialog>
 
       <FeedbackSnackbar open={Boolean(notification)} severity={notification?.severity} message={notification?.message} onClose={() => setNotification(null)} />
     </>

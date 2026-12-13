@@ -83,6 +83,7 @@ export default function RestaurantFinance({ restaurantId }: {
     const [cashSuggestions, setCashSuggestions] = useState<number[]>(defaultCashSuggestions);
     const [newCashSuggestion, setNewCashSuggestion] = useState("");
     const [paymentSaveState, setPaymentSaveState] = useState<"idle" | "saving" | "saved">("idle");
+    const [roundingSaving, setRoundingSaving] = useState(false);
     const paymentSettingsSnapshotRef = useRef<string | null>(null);
     const { pageItems: pagedTaxes, controls: taxPagination } = useListPagination(taxes);
     const { pageItems: pagedCharges, controls: chargePagination } = useListPagination(charges);
@@ -130,13 +131,24 @@ export default function RestaurantFinance({ restaurantId }: {
             return;
         }
         imageUrl = supabase.storage.from("menu-product-images").getPublicUrl(path).data.publicUrl;
-    } const { error } = await supabase.from("restaurant_settings").update({ receipt_header: settings.receipt_header?.trim() || null, receipt_footer: settings.receipt_footer?.trim() || null, receipt_image_url: imageUrl, rounding_increment: Number(settings.rounding_increment) || 1, }).eq("restaurant_id", restaurantId); if (error)
+    } const { error } = await supabase.from("restaurant_settings").update({ receipt_header: settings.receipt_header?.trim() || null, receipt_footer: settings.receipt_footer?.trim() || null, receipt_image_url: imageUrl, }).eq("restaurant_id", restaurantId); if (error)
         setNotice({ text: error.message, severity: "error" });
     else {
         setSettings({ ...settings, receipt_image_url: imageUrl });
         setFile(null);
-        setNotice({ text: "Pengaturan struk dan pembulatan tersimpan.", severity: "success" });
+        setNotice({ text: "Pengaturan struk tersimpan.", severity: "success" });
     } setSaving(false); };
+    const saveRoundingIncrement = async (value: number) => {
+        const previous = settings.rounding_increment;
+        setSettings((current) => ({ ...current, rounding_increment: value }));
+        setRoundingSaving(true);
+        const { error } = await supabase.from("restaurant_settings").update({ rounding_increment: value }).eq("restaurant_id", restaurantId);
+        if (error) {
+            setSettings((current) => ({ ...current, rounding_increment: previous }));
+            setNotice({ text: `Pembulatan pembayaran gagal disimpan: ${error.message}`, severity: "error" });
+        }
+        setRoundingSaving(false);
+    };
     const addCashSuggestion = () => { const amount = Number(newCashSuggestion); if (!Number.isFinite(amount) || amount <= 0) return; setCashSuggestions((current) => [...new Set([...current, amount])].sort((a, b) => a - b)); setNewCashSuggestion(""); };
     const openForm = (kind: "tax" | "charge", entry?: Entry) => { setEditKind(kind); setFormOpen(true); setEditing(entry ?? null); setForm(entry ? (kind === "tax" ? { name: entry.name, rate: String((entry as Tax).rate), type: "percentage", value: "" } : { name: entry.name, rate: "", type: (entry as Charge).charge_type, value: String((entry as Charge).charge_value) }) : { name: "", rate: "", type: "percentage", value: "" }); };
     const saveEntry = async () => { if (!form.name.trim())
@@ -214,9 +226,9 @@ export default function RestaurantFinance({ restaurantId }: {
         </IconButton>    </CardContent>
         </Card>;
     };
-    const bannerContent = tab === "receipt" ? { title: "Pengaturan struk", description: "Atur identitas, ukuran, dan pembulatan pada struk pembayaran." } : tab === "tax" ? { title: "Pajak & Layanan", description: "Atur pajak dan biaya layanan yang digunakan pada transaksi." } : tab === "payments" ? { title: "Metode Pembayaran", description: "Pilih metode yang tersedia di kasir dan atur nominal cepat untuk pembayaran tunai." } : { title: "Alasan Pembatalan", description: "Kelola alasan yang dicatat saat pesanan dibatalkan." };
+    const bannerContent = tab === "receipt" ? { title: "Pengaturan struk", description: "Atur identitas dan tampilan struk pembayaran." } : tab === "tax" ? { title: "Pajak & Layanan", description: "Atur pajak dan biaya layanan yang digunakan pada transaksi." } : tab === "payments" ? { title: "Pengaturan pembayaran", description: "Atur metode pembayaran, pembulatan tagihan, dan nominal cepat untuk pembayaran tunai." } : { title: "Alasan Pembatalan", description: "Kelola alasan yang dicatat saat pesanan dibatalkan." };
     return <Box>    <Box sx={{ mb: 2.25 }}>
-    <RestaurantTabs value={tab} onChange={setTab} ariaLabel="Bagian finance" tabs={[{ value: "receipt", label: "Struk" }, { value: "tax", label: "Pajak & Layanan" }, { value: "payments", label: "Metode Pembayaran" }, { value: "reasons", label: "Alasan Pembatalan" }]}/>
+    <RestaurantTabs value={tab} onChange={setTab} ariaLabel="Bagian finance" tabs={[{ value: "receipt", label: "Struk" }, { value: "tax", label: "Pajak & Layanan" }, { value: "payments", label: "Pengaturan pembayaran" }, { value: "reasons", label: "Alasan Pembatalan" }]}/>
     </Box>    <Card elevation={0} sx={{ mb: 2.25, p: { xs: 1.75, sm: 2.25 }, border: "1px solid #eee7df", borderRadius: 3, background: "linear-gradient(115deg,#fffaf3 0%,#f4e4d2 100%)" }}>      <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} sx={{ alignItems: { sm: "center" } }}>        <Avatar sx={{ width: 48, height: 48, bgcolor: "#f8e8d7", color: "#a64b0b" }}>{tab === "receipt" ? <ReceiptLongRoundedIcon /> : tab === "payments" ? <PaymentsOutlinedIcon /> : <PercentRoundedIcon />}</Avatar>        <Box sx={{ flex: 1 }}>
     <Typography variant="h5" sx={{ fontWeight: 850, color: "#29231e" }}>{bannerContent.title}</Typography>
     <Typography variant="body2" color="text.secondary">{bannerContent.description}</Typography>
@@ -233,10 +245,8 @@ export default function RestaurantFinance({ restaurantId }: {
         <Button component="label" variant="outlined" startIcon={<CloudUploadRoundedIcon />} sx={{ minHeight: 44 }}>Unggah foto<input hidden type="file" accept="image/jpeg,image/png,image/webp,image/avif" onChange={chooseImage}/>
         </Button>{(file || settings.receipt_image_url) && <Button color="error" onClick={() => { setFile(null); setSettings({ ...settings, receipt_image_url: null }); }}>Hapus foto</Button>}</Stack>
         </Box>        </Stack>
-        </Card>        <TextField label="Pesan tambahan di bagian atas" value={settings.receipt_header ?? ""} onChange={(e) => setSettings({ ...settings, receipt_header: e.target.value })} multiline minRows={2} helperText="Nama restoran, alamat, dan telepon akan ditampilkan otomatis."/>        <TextField label="Footer struk" value={settings.receipt_footer ?? ""} onChange={(e) => setSettings({ ...settings, receipt_footer: e.target.value })} multiline minRows={2} helperText="Contoh: Terima kasih telah berkunjung · Instagram @restoran · Bantuan (021) 123456."/>        <Divider />        <Box>
-        <Typography sx={{ fontWeight: 800 }}>Pembulatan pembayaran</Typography>
-        <Typography variant="body2" color="text.secondary">Grand total dibulatkan ke kelipatan terdekat.</Typography>
-        </Box>        <TextField select label="Kelipatan pembulatan" value={settings.rounding_increment} onChange={(e) => setSettings({ ...settings, rounding_increment: Number(e.target.value) })} sx={{ maxWidth: 360 }}>          {[1, 10, 50, 100, 500, 1000].map((value) => <MenuItem key={value} value={value}>{value === 1 ? "Tanpa pembulatan" : "Kelipatan " + money(value)}</MenuItem>)}        </TextField>              </Stack>        <Card variant="outlined" sx={{ p: { xs: 1.5, sm: 2 }, borderRadius: 2.5, bgcolor: "#fbfaf8" }}>          <Stack direction={{ xs: "column", sm: "row" }} sx={{ justifyContent: "space-between", alignItems: { sm: "center" }, gap: 1.5, mb: 2 }}>            <Box>
+        </Card>        <TextField label="Pesan tambahan di bagian atas" value={settings.receipt_header ?? ""} onChange={(e) => setSettings({ ...settings, receipt_header: e.target.value })} multiline minRows={2} helperText="Nama restoran, alamat, dan telepon akan ditampilkan otomatis."/>        <TextField label="Footer struk" value={settings.receipt_footer ?? ""} onChange={(e) => setSettings({ ...settings, receipt_footer: e.target.value })} multiline minRows={2} helperText="Contoh: Terima kasih telah berkunjung · Instagram @restoran · Bantuan (021) 123456."/>        <Divider />
+        </Stack>        <Card variant="outlined" sx={{ p: { xs: 1.5, sm: 2 }, borderRadius: 2.5, bgcolor: "#fbfaf8" }}>          <Stack direction={{ xs: "column", sm: "row" }} sx={{ justifyContent: "space-between", alignItems: { sm: "center" }, gap: 1.5, mb: 2 }}>            <Box>
         <Stack direction="row" spacing={.8} sx={{ alignItems: "center" }}>
         <PrintOutlinedIcon sx={{ color: "#a64b0b" }}/>
         <Typography sx={{ fontWeight: 850 }}>Preview struk</Typography>
@@ -278,10 +288,11 @@ export default function RestaurantFinance({ restaurantId }: {
         </Card>    </Stack>}
     {tab === "payments" && <Stack spacing={2}>
       <Card elevation={0} sx={{ border: "1px solid #eee7df", borderRadius: 3 }}><CardContent sx={{ p: { xs: 2, md: 2.5 } }}>
-        <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between", gap: 2, mb: 0.5 }}><Typography variant="h6" sx={{ fontWeight: 850 }}>Metode yang tersedia</Typography><Typography variant="caption" color="text.secondary" aria-live="polite">{paymentSaveState === "saving" ? "Menyimpan otomatis..." : paymentSaveState === "saved" ? "Tersimpan otomatis" : ""}</Typography></Stack>
+        <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between", gap: 2, mb: 0.5 }}><Typography variant="h6" sx={{ fontWeight: 850 }}>Metode Pembayaran</Typography><Typography variant="caption" color="text.secondary" aria-live="polite">{paymentSaveState === "saving" ? "Menyimpan otomatis..." : paymentSaveState === "saved" ? "Tersimpan otomatis" : ""}</Typography></Stack>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>Metode aktif ditampilkan pada kasir. Tunai selalu tersedia.</Typography>
         <Stack spacing={1}>{paymentMethodOptions.map((method) => <Card key={method.value} variant="outlined" sx={{ borderRadius: 2.5 }}><CardContent sx={{ py: "10px !important", display: "flex", alignItems: "center", justifyContent: "space-between" }}><Box><Typography sx={{ fontWeight: 800 }}>{method.label}</Typography>{method.value === "cash" && <Typography variant="caption" color="text.secondary">Metode default dan wajib tersedia</Typography>}</Box><FormControlLabel sx={{ mr: 0 }} label={enabledPaymentMethods.includes(method.value) ? "Aktif" : "Nonaktif"} control={<Switch checked={enabledPaymentMethods.includes(method.value)} disabled={method.value === "cash"} onChange={() => setEnabledPaymentMethods((current) => current.includes(method.value) ? current.filter((value) => value !== method.value) : [...current, method.value])} />} /></CardContent></Card>)}</Stack>
       </CardContent></Card>
+      <Card elevation={0} sx={{ border: "1px solid #eee7df", borderRadius: 3 }}><CardContent sx={{ p: { xs: 2, md: 2.5 }, display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 2 }}><Box><Typography variant="h6" sx={{ fontWeight: 850 }}>Pembulatan pembayaran</Typography><Typography variant="body2" color="text.secondary">Grand total dibulatkan ke kelipatan terdekat. {roundingSaving ? "Menyimpan…" : ""}</Typography></Box><TextField select label="Kelipatan pembulatan" value={settings.rounding_increment} onChange={(event) => void saveRoundingIncrement(Number(event.target.value))} sx={{ width: { xs: "100%", sm: 300 } }}>{[1, 10, 50, 100, 500, 1000].map((value) => <MenuItem key={value} value={value}>{value === 1 ? "Tanpa pembulatan" : "Kelipatan " + money(value)}</MenuItem>)}</TextField></CardContent></Card>
       <Card elevation={0} sx={{ border: "1px solid #eee7df", borderRadius: 3 }}><CardContent sx={{ p: { xs: 2, md: 2.5 } }}>
         <Typography variant="h6" sx={{ fontWeight: 850 }}>Nominal cepat pembayaran tunai</Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>Atur nominal yang sering diterima. Tombol nominal ini membantu kasir mengisi uang diterima lebih cepat. Nominal tagihan tetap tersedia sebagai “Uang pas”.</Typography>

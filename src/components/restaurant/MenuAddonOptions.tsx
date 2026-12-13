@@ -31,6 +31,7 @@ import { supabase } from "../../lib/supabase";
 import FeedbackSnackbar from "../common/FeedbackSnackbar";
 import CurrencyTextField from "../common/CurrencyTextField";
 import { useListPagination } from "../common/useListPagination";
+import { submitOnEnter } from "../common/submitOnEnter";
 
 interface AddonGroup {
   id: string;
@@ -165,6 +166,11 @@ export default function MenuAddonOptions({
 
     if (!name) {
       setError("Nama pilihan add-on wajib diisi.");
+      return;
+    }
+
+    if (!form.inventory_item_id) {
+      setError("Stok inventori wajib dipilih untuk setiap pilihan add-on.");
       return;
     }
 
@@ -404,7 +410,7 @@ export default function MenuAddonOptions({
           <Stack direction="row" spacing={1.25} sx={{ alignItems: "center" }}><Avatar variant="rounded" sx={{ bgcolor: "#f8e8d7", color: "#a64b0b", borderRadius: 2 }}><TuneRounded /></Avatar><Box><Typography variant="h6" sx={{ fontWeight: 900 }}>{editingOption ? "Edit Pilihan Add-on" : "Tambah Pilihan Add-on"}</Typography><Typography variant="body2" color="text.secondary">Atur nama, harga, dan stok untuk pilihan ini.</Typography></Box></Stack>
         </DialogTitle>
 
-        <DialogContent>
+        <DialogContent onKeyDown={(event) => submitOnEnter(event, () => { if (!saving) void handleSave(); })}>
           <Stack spacing={2} sx={{ mt: 2.25 }}>
             <TextField
               label="Nama Pilihan"
@@ -442,12 +448,13 @@ export default function MenuAddonOptions({
               fullWidth
             />
 
-            <FormControl fullWidth>
+            <FormControl fullWidth required error={!form.inventory_item_id}>
               <InputLabel id="addon-inventory-item-label">Stok</InputLabel>
-              <Select labelId="addon-inventory-item-label" label="Stok" value={form.inventory_item_id} onChange={(event) => setForm({ ...form, inventory_item_id: event.target.value })}>
-                <MenuItem value=""><em>Tidak mengurangi stok</em></MenuItem>
+              <Select labelId="addon-inventory-item-label" label="Stok wajib dipilih" value={form.inventory_item_id} onChange={(event) => setForm({ ...form, inventory_item_id: event.target.value })}>
+                <MenuItem value="" disabled><em>Pilih stok inventori</em></MenuItem>
                 {selectableInventoryItems.map((item) => <MenuItem key={item.id} value={item.id}>{item.name} · {unitById.get(item.stock_unit_id)?.symbol ?? "satuan"}</MenuItem>)}
               </Select>
+              {!form.inventory_item_id && <Typography variant="caption" color="error" sx={{ mt: .5, mx: 1.75 }}>Pilih stok aktif yang dilacak inventori.</Typography>}
             </FormControl>
             {form.inventory_item_id && <TextField label={`Jumlah per pilihan (${unitById.get(inventoryById.get(form.inventory_item_id)?.stock_unit_id ?? "")?.symbol ?? "satuan stok"})`} type="number" value={form.inventory_quantity} onChange={(event) => setForm({ ...form, inventory_quantity: event.target.value })} slotProps={{ htmlInput: { min: 0.0001, step: "any" } }} helperText="Jumlah ini akan dikurangi dari stok setiap pilihan add-on dipesan." fullWidth />}
 

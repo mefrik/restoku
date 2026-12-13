@@ -24,6 +24,7 @@ import KitchenOutlinedIcon from "@mui/icons-material/KitchenOutlined";
 import PointOfSaleOutlinedIcon from "@mui/icons-material/PointOfSaleOutlined";
 import ReceiptLongOutlinedIcon from "@mui/icons-material/ReceiptLongOutlined";
 import RestaurantMenuRoundedIcon from "@mui/icons-material/RestaurantMenuRounded";
+import ShoppingBagOutlinedIcon from "@mui/icons-material/ShoppingBagOutlined";
 import TrendingUpRoundedIcon from "@mui/icons-material/TrendingUpRounded";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
@@ -36,6 +37,7 @@ type StockAlert = { name: string; quantity: number; minimum: number; days_on_han
 type RecentOrder = {
   id: string;
   order_number: string;
+  service_order_number: string;
   customer_name: string | null;
   service_type: string;
   table_name: string | null;
@@ -59,6 +61,7 @@ type OverviewData = {
   operations: { activeOver30: number; avgCompletion: number; avgPrep: number; peakHour: number | null };
   activeByStatus: Record<string, number>;
   serviceMix: { dineIn: number; takeaway: number };
+  dailyOrderMix: { dineIn: number; takeaway: number; cancelled: number };
   lowStock: StockAlert[];
 };
 
@@ -77,6 +80,7 @@ const initialData: OverviewData = {
   operations: { activeOver30: 0, avgCompletion: 0, avgPrep: 0, peakHour: null },
   activeByStatus: {},
   serviceMix: { dineIn: 0, takeaway: 0 },
+  dailyOrderMix: { dineIn: 0, takeaway: 0, cancelled: 0 },
   lowStock: [],
 };
 
@@ -155,7 +159,7 @@ const RestaurantOverview = ({ restaurantId, canViewInventory, canViewOrders, can
       previousStartDate.setUTCDate(previousStartDate.getUTCDate() - (periodDays - 1));
       const from = startDate.toISOString().slice(0, 10);
       const previousTo = previousEndDate.toISOString().slice(0, 10);
-      const [reportResult, recentResult] = await Promise.all([
+      const [reportResult, recentResult, dailyOrderResult] = await Promise.all([
         supabase.rpc("get_restaurant_overview_metrics", {
           p_restaurant_id: restaurantId,
           p_from: from,
@@ -165,11 +169,16 @@ const RestaurantOverview = ({ restaurantId, canViewInventory, canViewOrders, can
           p_include_stock: canViewInventory,
         }),
         canViewOrders
-          ? supabase.from("orders").select("id, order_number, customer_name, service_type, table_name, total_amount, order_status, created_at").eq("restaurant_id", restaurantId).order("created_at", { ascending: false }).limit(6)
+          ? supabase.from("orders").select("id, order_number, service_order_number, customer_name, service_type, table_name, total_amount, order_status, created_at").eq("restaurant_id", restaurantId).order("created_at", { ascending: false }).limit(6)
           : Promise.resolve({ data: [], error: null }),
+        supabase.rpc("get_restaurant_daily_order_mix", {
+          p_restaurant_id: restaurantId,
+          p_business_date: today,
+        }),
       ]);
       if (reportResult.error) throw reportResult.error;
       if (recentResult.error) throw recentResult.error;
+      if (dailyOrderResult.error) throw dailyOrderResult.error;
 
       const report = reportResult.data as any;
       const current = report.current ?? {};
@@ -211,6 +220,11 @@ const RestaurantOverview = ({ restaurantId, canViewInventory, canViewOrders, can
         operations: { activeOver30: Number(operations.active_over_30_minutes ?? 0), avgCompletion: Number(operations.average_completion_minutes ?? 0), avgPrep: Number(operations.average_prep_minutes ?? 0), peakHour: operations.peak_hour == null ? null : Number(operations.peak_hour) },
         activeByStatus,
         serviceMix: { dineIn: Number(mix.dine_in ?? 0), takeaway: Number(mix.takeaway ?? 0) },
+        dailyOrderMix: {
+          dineIn: Number(dailyOrderResult.data?.dine_in ?? 0),
+          takeaway: Number(dailyOrderResult.data?.takeaway ?? 0),
+          cancelled: Number(dailyOrderResult.data?.cancelled ?? 0),
+        },
         lowStock: (report.low_stock ?? []) as StockAlert[],
         recentOrders: (recentResult.data ?? []) as RecentOrder[],
       });
@@ -300,7 +314,7 @@ const RestaurantOverview = ({ restaurantId, canViewInventory, canViewOrders, can
       })}
     </Box>
   );
-  const renderRecentOrders = () => <Card elevation={0} sx={cardSx}><CardContent sx={{ p: { xs: 2, sm: 2.5 } }}><Stack direction="row" sx={{ justifyContent: "space-between", alignItems: "center", gap: 1, mb: 1 }}><Box><Typography variant="h6" sx={{ fontWeight: 850 }}>Pesanan terbaru</Typography><Typography variant="body2" color="text.secondary">Aktivitas transaksi terkini</Typography></Box>{canViewOrders && <Button size="small" endIcon={<ArrowForwardRoundedIcon />} onClick={() => goTo("pesanan")}>Semua</Button>}</Stack>{loading ? <CircularProgress size={20} /> : data.recentOrders.length === 0 ? <Typography color="text.secondary" sx={{ py: 3, textAlign: "center" }}>Belum ada pesanan terbaru.</Typography> : <Stack divider={<Divider flexItem />}>{data.recentOrders.map((order) => { const tone = statusTone(order.order_status); return <Stack key={order.id} direction="row" sx={{ py: 1.15, alignItems: "center", justifyContent: "space-between", gap: 1 }}><Box sx={{ minWidth: 0 }}><Typography sx={{ fontWeight: 850 }} noWrap>{order.order_number}</Typography><Typography variant="caption" color="text.secondary" noWrap>{order.customer_name || "Pelanggan"} · {order.service_type === "dine_in" ? "Dine In" + (order.table_name ? " · " + order.table_name : "") : "Takeaway"} · {new Intl.DateTimeFormat("id-ID", { timeZone: timezone, hour: "2-digit", minute: "2-digit" }).format(new Date(order.created_at))}</Typography></Box><Stack sx={{ alignItems: "flex-end", flexShrink: 0 }} spacing={.45}><Typography sx={{ fontWeight: 850, fontSize: 13 }}>{money(Number(order.total_amount))}</Typography><Chip size="small" label={orderLabel(order.order_status)} sx={{ height: 22, bgcolor: tone.bg, color: tone.color, fontWeight: 800 }} /></Stack></Stack>; })}</Stack>}</CardContent></Card>;
+  const renderRecentOrders = () => <Card elevation={0} sx={cardSx}><CardContent sx={{ p: { xs: 2, sm: 2.5 } }}><Stack direction="row" sx={{ justifyContent: "space-between", alignItems: "center", gap: 1, mb: 1 }}><Box><Typography variant="h6" sx={{ fontWeight: 850 }}>Pesanan terbaru</Typography><Typography variant="body2" color="text.secondary">Aktivitas transaksi terkini</Typography></Box>{canViewOrders && <Button size="small" endIcon={<ArrowForwardRoundedIcon />} onClick={() => goTo("pesanan")}>Semua</Button>}</Stack>{loading ? <CircularProgress size={20} /> : data.recentOrders.length === 0 ? <Typography color="text.secondary" sx={{ py: 3, textAlign: "center" }}>Belum ada pesanan terbaru.</Typography> : <Stack divider={<Divider flexItem />}>{data.recentOrders.map((order) => { const tone = statusTone(order.order_status); return <Stack key={order.id} direction="row" sx={{ py: 1.15, alignItems: "center", justifyContent: "space-between", gap: 1 }}><Box sx={{ minWidth: 0 }}><Typography sx={{ fontWeight: 850 }} noWrap>{order.service_order_number}</Typography><Typography variant="caption" color="text.secondary" noWrap>{order.customer_name || "Pelanggan"} · {order.service_type === "dine_in" || order.service_type === "dine_in_packaged" ? "Dine In" + (order.table_name ? " · " + order.table_name : "") : "Takeaway"} · {new Intl.DateTimeFormat("id-ID", { timeZone: timezone, hour: "2-digit", minute: "2-digit" }).format(new Date(order.created_at))}</Typography></Box><Stack sx={{ alignItems: "flex-end", flexShrink: 0 }} spacing={.45}><Typography sx={{ fontWeight: 850, fontSize: 13 }}>{money(Number(order.total_amount))}</Typography><Chip size="small" label={orderLabel(order.order_status)} sx={{ height: 22, bgcolor: tone.bg, color: tone.color, fontWeight: 800 }} /></Stack></Stack>; })}</Stack>}</CardContent></Card>;
   const renderTopProducts = (limit = 8) => data.topProducts.length === 0 ? <Alert severity="info">Belum ada transaksi selesai pada periode {periodLabel}.</Alert> : <Stack spacing={1.5}>{data.topProducts.slice(0, limit).map((product, index) => { const maximum = data.topProducts[0]?.quantity ?? 1; const fullyCosted = Number(product.cost_coverage) >= 99.9; return <Stack key={`${product.sku ?? product.name}-${index}`} direction="row" spacing={1.3} sx={{ alignItems: "center" }}><Avatar variant="rounded" sx={{ width: 36, height: 36, bgcolor: index === 0 ? "#faead9" : "#f5f2ee", color: index === 0 ? "#a64b0b" : "#756b61", fontSize: 14, fontWeight: 850 }}>{index + 1}</Avatar><Box sx={{ flex: 1, minWidth: 0 }}><Stack direction="row" sx={{ justifyContent: "space-between", gap: 1 }}><Box sx={{ minWidth: 0 }}><Typography sx={{ fontWeight: 800 }} noWrap>{product.name}</Typography>{product.sku && <Typography variant="caption" color="text.secondary">SKU {product.sku}</Typography>}</Box><Typography variant="body2" sx={{ fontWeight: 850, whiteSpace: "nowrap" }}>{numberFormat.format(product.quantity)} terjual</Typography></Stack><Box sx={{ mt: .75, height: 8, bgcolor: "#f1ede8", borderRadius: 99, overflow: "hidden" }}><Box sx={{ width: `${Math.max(5, product.quantity / maximum * 100)}%`, height: "100%", background: index === 0 ? "linear-gradient(90deg,#b45309,#e6a15e)" : "#edc49e", borderRadius: 99 }} /></Box><Stack direction="row" sx={{ justifyContent: "space-between", flexWrap: "wrap", columnGap: 1 }}><Typography variant="caption" color="text.secondary">{numberFormat.format(product.orders)} transaksi · omzet {money(Number(product.sales))}</Typography><Typography variant="caption" sx={{ color: fullyCosted ? "#28744f" : "#8b6710", fontWeight: 750 }}>{fullyCosted ? `Laba kotor ${money(Number(product.gross_profit))}` : `HPP terukur ${Math.round(Number(product.cost_coverage))}%`}</Typography></Stack></Box></Stack>; })}</Stack>;
 
   return (
@@ -331,6 +345,18 @@ const RestaurantOverview = ({ restaurantId, canViewInventory, canViewOrders, can
             { label: "Rata-rata transaksi", value: money(data.ordersToday > 0 ? data.salesToday / data.ordersToday : 0), icon: <TrendingUpRoundedIcon />, color: "#3f6981", tint: "#eaf3f8", helper: "Nilai penjualan per transaksi selesai" },
           ].map((item) => <Card key={item.label} elevation={0} sx={{ ...cardSx, minHeight: 145, transition: "transform .18s ease,box-shadow .18s ease", "&:hover": { transform: "translateY(-2px)", boxShadow: "0 12px 28px rgba(38,31,24,.07)" } }}><CardContent sx={{ p: 2, "&:last-child": { pb: 2 } }}><Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between" }}><Typography variant="body2" sx={{ color: "#625b53", fontWeight: 750 }}>{item.label}</Typography><Avatar variant="rounded" sx={{ width: 38, height: 38, bgcolor: item.tint, color: item.color, borderRadius: 2 }}>{item.icon}</Avatar></Stack><Typography sx={{ mt: 1.2, color: "#202b38", fontWeight: 900, letterSpacing: "-.04em", fontSize: { xs: "1.25rem", sm: "1.7rem" }, lineHeight: 1.15 }}>{loading ? "—" : item.value}</Typography><Typography variant="caption" sx={{ display: "block", mt: .7, color: "#675f55", fontWeight: 650 }}>{loading ? "Mengambil data terbaru…" : item.helper}</Typography></CardContent></Card>)}
         </Box>
+        <Card elevation={0} sx={cardSx}>
+          <CardContent sx={{ p: { xs: 1.75, sm: 2.25 }, display: "flex", flexWrap: "wrap", gap: 1.5, alignItems: "center", justifyContent: "space-between" }}>
+            <Box>
+              <Typography sx={{ fontWeight: 850 }}>Pesanan dibuat hari ini</Typography>
+              <Typography variant="caption" color="text.secondary">Mengikuti tanggal operasional restoran{data.dailyOrderMix.cancelled ? ` · termasuk ${numberFormat.format(data.dailyOrderMix.cancelled)} dibatalkan` : ""}</Typography>
+            </Box>
+            <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap", gap: 1 }}>
+              <Chip icon={<RestaurantMenuRoundedIcon />} label={`Dine In · ${loading ? "—" : numberFormat.format(data.dailyOrderMix.dineIn)}`} sx={{ bgcolor: "#eaf5ef", color: "#347653", fontWeight: 850, "& .MuiChip-icon": { color: "#347653" } }} />
+              <Chip icon={<ShoppingBagOutlinedIcon />} label={`Takeaway · ${loading ? "—" : numberFormat.format(data.dailyOrderMix.takeaway)}`} sx={{ bgcolor: "#fff4e5", color: "#a64b0b", fontWeight: 850, "& .MuiChip-icon": { color: "#a64b0b" } }} />
+            </Stack>
+          </CardContent>
+        </Card>
         <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", lg: canViewOrders ? "minmax(0,1.1fr) minmax(340px,.9fr)" : "1fr" }, gap: 1.5 }}>
           <Card elevation={0} sx={cardSx}><CardContent sx={{ p: { xs: 2, md: 2.5 } }}><Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between", gap: 1 }}><Box><Typography variant="h6" sx={{ fontWeight: 850 }}>Tren penjualan</Typography><Typography variant="body2" color="text.secondary">{periodLabel} terakhir · nilai bersih</Typography></Box><Chip size="small" icon={<TrendingUpRoundedIcon />} label={money(data.salesToday)} sx={{ bgcolor: "#faead9", color: "#914509", fontWeight: 850 }} /></Stack>{renderWeekChart()}<Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 1.5 }}>Penjualan menggunakan subtotal setelah diskon pada pesanan selesai.</Typography></CardContent></Card>
           {canViewOrders && renderRecentOrders()}

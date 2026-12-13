@@ -30,6 +30,7 @@ import { Add, CategoryRounded, CheckCircleRounded, Delete, Edit, ExpandMore, Tun
 import { supabase } from "../../lib/supabase";
 import MenuAddonOptions from "./MenuAddonOptions";
 import FeedbackSnackbar from "../common/FeedbackSnackbar";
+import { submitOnEnter } from "../common/submitOnEnter";
 
 interface AddonGroup {
   id: string;
@@ -239,7 +240,7 @@ export default function MenuAddons({ restaurantId }: MenuAddonsProps) {
           <Stack direction="row" spacing={1.25} sx={{ alignItems: "center" }}><Avatar variant="rounded" sx={{ bgcolor: "#f8e8d7", color: "#a64b0b", borderRadius: 2 }}><Tune /></Avatar><Box><Typography component="div" variant="h6" sx={{ fontWeight: 900 }}>{editingGroup ? "Edit Add-on" : "Tambah Add-on"}</Typography><Typography variant="body2" color="text.secondary">Atur pilihan tambahan dan kategori menu terkait.</Typography></Box></Stack>
         </DialogTitle>
 
-        <DialogContent>
+        <DialogContent onKeyDown={(event) => submitOnEnter(event, () => { if (!saving) void handleSave(); })}>
           <Stack spacing={2} sx={{ mt: 2.25 }}>
             <TextField
               label="Nama Add-on"

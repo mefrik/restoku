@@ -58,6 +58,7 @@ import { supabase } from "../../lib/supabase";
 import { useAuth } from "../../contexts/AuthContext";
 import { useListPagination } from "../common/useListPagination";
 import FeedbackSnackbar from "../common/FeedbackSnackbar";
+import { submitOnEnter } from "../common/submitOnEnter";
 import {
   getOfflineOrders,
   isOfflineNetworkError,
@@ -191,6 +192,7 @@ const getPosCustomerDraft = (restaurantId: string) => {
 type OrderRow = {
   id: string;
   order_number: string;
+  service_order_number: string;
   invoice_number?: string | null;
   order_status: string;
   service_type: string;
@@ -381,7 +383,7 @@ const PrintTicketView = ({ ticket }: { ticket: PrintTicket }) => (
       <Typography sx={{ fontFamily: "inherit", mt: 0.75 }}>
         Order: {ticket.orderNumber}
       </Typography>
-      {ticket.invoiceNumber && (
+      {ticket.kind === "bill" && ticket.invoiceNumber && (
         <Typography sx={{ fontFamily: "inherit" }}>
           Invoice: {ticket.invoiceNumber}
         </Typography>
@@ -408,7 +410,7 @@ const PrintTicketView = ({ ticket }: { ticket: PrintTicket }) => (
         </Typography>
       )}
       <Typography sx={{ fontFamily: "inherit" }}>
-        Layanan: {ticket.serviceType === "dine_in" ? "Dine In" : "Takeaway"}
+        Layanan: {ticket.serviceType === "takeaway" ? "Takeaway" : "Dine In"}
         {ticket.tableName ? ` · Meja ${ticket.tableName}` : ""}
       </Typography>
       <Typography sx={{ fontFamily: "inherit" }}>
@@ -669,6 +671,19 @@ const statusColors: Record<
   ready: "success",
   completed: "success",
   cancelled: "error",
+};
+const orderPaymentDisplay = (order: Pick<OrderRow, "order_status" | "total_amount" | "paid_amount">) => {
+  const paidAmount = Number(order.paid_amount ?? 0);
+  const totalAmount = Number(order.total_amount ?? 0);
+  if (order.order_status === "cancelled")
+    return paidAmount > 0
+      ? { label: "Ada pembayaran", color: "warning" as const }
+      : { label: "Tidak ditagih", color: "default" as const };
+  if (paidAmount >= totalAmount && paidAmount > 0)
+    return { label: "Lunas", color: "success" as const };
+  if (paidAmount > 0)
+    return { label: "Dibayar sebagian", color: "warning" as const };
+  return { label: "Belum dibayar", color: "error" as const };
 };
 const orderEmptyStateCopy: Record<
   string,
@@ -1268,7 +1283,7 @@ const RestaurantOperations = ({
       const { data, error } = await supabase
         .from("orders")
         .select(
-          "id, order_number, order_status, service_type, table_id, table_name, customer_name, subtotal, discount_amount, tax_amount, tax_rate_snapshot, service_charge, total_amount, created_at, notes, cancellation_reason, cancelled_at, created_by, qr_session_id, invoice_number",
+          "id, order_number, service_order_number, order_status, service_type, table_id, table_name, customer_name, subtotal, discount_amount, tax_amount, tax_rate_snapshot, service_charge, total_amount, created_at, notes, cancellation_reason, cancelled_at, created_by, qr_session_id, invoice_number",
         )
         .eq("restaurant_id", restaurantId)
         .order("created_at", { ascending: false })
@@ -1301,7 +1316,7 @@ const RestaurantOperations = ({
           Object.fromEntries(
             (orderTables ?? []).map((table) => [
               table.id,
-              `${table.table_name}${table.area_name ? `-${table.area_name}` : ""}`,
+              `${table.table_name}${table.area_name ? ` · ${table.area_name}` : ""}`,
             ]),
           ),
         );
@@ -1853,12 +1868,13 @@ const RestaurantOperations = ({
       (subtotal + taxAmount + serviceAmount) / Math.max(1, roundingIncrement),
     ) * Math.max(1, roundingIncrement);
   const matchesOrderSearch = (order: OrderRow) =>
-    `${order.order_number} ${order.customer_name ?? ""} ${order.table_name ?? ""}`
+    `${order.service_order_number} ${order.order_number} ${order.customer_name ?? ""} ${order.table_name ?? ""} ${order.table_id ? orderTableLabelsById[order.table_id] ?? "" : ""}`
       .toLowerCase()
       .includes(orderSearch.toLowerCase());
   const isServedOrder = (order: OrderRow) =>
     order.order_status !== "cancelled" && fullyServedOrderIds.has(order.id);
   const matchesProcessStatus = (order: OrderRow, status: string) => {
+    if (order.order_status === "cancelled") return false;
     if (status === "served") return isServedOrder(order);
     const itemStatuses = (itemProgressByOrder[order.id] ?? []).map(
       (item) => item.kitchen_status,
@@ -2590,7 +2606,7 @@ const RestaurantOperations = ({
     }
     const { data: order, error: orderReadError } = await supabase
       .from("orders")
-      .select("order_number, invoice_number, total_amount")
+      .select("order_number, service_order_number, invoice_number, total_amount")
       .eq("id", orderId)
       .single();
     if (orderReadError || !order) {
@@ -2605,7 +2621,7 @@ const RestaurantOperations = ({
           [restaurantAddress, restaurantCity].filter(Boolean).join(", ") ||
           null,
         restaurantPhone,
-        orderNumber: order.order_number,
+        orderNumber: order.service_order_number,
         invoiceNumber: order.invoice_number,
         customerName: customerName.trim() || "Pelanggan Umum",
         serviceType,
@@ -2640,7 +2656,7 @@ const RestaurantOperations = ({
     });
     if (kitchenError) {
       await keepForSync(
-        `Pesanan ${order.order_number} sudah dibuat, tetapi belum dapat dikirim ke dapur: ${kitchenError.message}`,
+        `Pesanan ${order.service_order_number} sudah dibuat, tetapi belum dapat dikirim ke dapur: ${kitchenError.message}`,
         !navigator.onLine || isOfflineNetworkError(kitchenError),
       );
       return;
@@ -2688,7 +2704,7 @@ const RestaurantOperations = ({
     }
     clearSubmittedCart();
     setNotice({
-      message: `Pesanan ${order.order_number} berhasil dibuat${operationalMode === "conventional" ? " dan tiket dicetak" : ""} · total ${rupiah(Number(order.total_amount))}.`,
+      message: `Pesanan ${order.service_order_number} berhasil dibuat${operationalMode === "conventional" ? " dan tiket dicetak" : ""} · total ${rupiah(Number(order.total_amount))}.`,
       type: "success",
     });
     setSaving(false);
@@ -2735,14 +2751,14 @@ const RestaurantOperations = ({
     if (error) setNotice({ message: error.message, type: "error" });
     else {
       setNotice({
-        message: `Pesanan ${order.order_number} diperbarui.`,
+        message: `Pesanan ${order.service_order_number} diperbarui.`,
         type: "success",
       });
       await loadOrders();
       const { data: refreshedOrder } = await supabase
         .from("orders")
         .select(
-          "id, order_number, order_status, service_type, table_id, table_name, customer_name, subtotal, discount_amount, tax_amount, tax_rate_snapshot, service_charge, total_amount, created_at, notes, cancellation_reason, created_by, qr_session_id, invoice_number",
+          "id, order_number, service_order_number, order_status, service_type, table_id, table_name, customer_name, subtotal, discount_amount, tax_amount, tax_rate_snapshot, service_charge, total_amount, created_at, notes, cancellation_reason, created_by, qr_session_id, invoice_number",
         )
         .eq("id", order.id)
         .eq("restaurant_id", restaurantId)
@@ -2770,7 +2786,7 @@ const RestaurantOperations = ({
     if (error) setNotice({ message: error.message, type: "error" });
     else
       setNotice({
-        message: `Pesanan ${cancelTarget.order_number} dibatalkan dengan alasan: ${reason.name}. Invoice dan riwayat pembayarannya tetap tersimpan.`,
+        message: `Pesanan ${cancelTarget.service_order_number} dibatalkan dengan alasan: ${reason.name}. Invoice dan riwayat pembayarannya tetap tersimpan.`,
         type: "success",
       });
     if (!error) {
@@ -2907,7 +2923,7 @@ const RestaurantOperations = ({
       restaurantAddress:
         [restaurantAddress, restaurantCity].filter(Boolean).join(", ") || null,
       restaurantPhone,
-      orderNumber: selectedOrder.order_number,
+      orderNumber: selectedOrder.service_order_number,
       orderStatusLabel:
         statusLabels[selectedOrder.order_status] ?? selectedOrder.order_status,
       cancellationReason: selectedOrder.cancellation_reason,
@@ -3008,6 +3024,36 @@ const RestaurantOperations = ({
     });
   };
 
+  const printSelectedKitchenTicket = () => {
+    if (!selectedOrder || selectedOrder.order_status === "cancelled" || !orderItems.length) return;
+    setPrintTicket({
+      kind: "kitchen",
+      restaurantName,
+      restaurantAddress: [restaurantAddress, restaurantCity].filter(Boolean).join(", ") || null,
+      restaurantPhone,
+      orderNumber: selectedOrder.service_order_number,
+      invoiceNumber: null,
+      customerName: selectedOrder.customer_name ?? "Pelanggan",
+      serviceType: selectedOrder.service_type,
+      tableName: selectedOrder.table_id
+        ? (orderTableLabelsById[selectedOrder.table_id] ?? selectedOrder.table_name)
+        : selectedOrder.table_name,
+      createdAt: selectedOrder.created_at,
+      notes: selectedOrder.notes,
+      totalAmount: Number(selectedOrder.total_amount),
+      lines: orderItems.map((item) => ({
+        quantity: Number(item.quantity),
+        name: item.menu_item_name,
+        details: [
+          ...item.variants.map((variant) => `Varian: ${variant.variant_name}`),
+          ...item.addons.map((addon) => `Add-on: ${addon.addon_name}${Number(addon.quantity) > 1 ? ` × ${Number(addon.quantity)}` : ""}`),
+          ...item.packaging.map((component) => `Kemasan: ${component.packaging_name}${Number(component.quantity) > 1 ? ` × ${Number(component.quantity)}` : ""}`),
+        ],
+        notes: item.notes,
+      })),
+    });
+  };
+
   useEffect(() => {
     if (
       operationalMode === "conventional" &&
@@ -3025,7 +3071,7 @@ const RestaurantOperations = ({
         void supabase
           .from("orders")
           .select(
-            "id, order_number, order_status, service_type, table_id, table_name, customer_name, subtotal, discount_amount, tax_amount, tax_rate_snapshot, service_charge, total_amount, created_at, notes, cancellation_reason, created_by, qr_session_id, invoice_number",
+            "id, order_number, service_order_number, order_status, service_type, table_id, table_name, customer_name, subtotal, discount_amount, tax_amount, tax_rate_snapshot, service_charge, total_amount, created_at, notes, cancellation_reason, created_by, qr_session_id, invoice_number",
           )
           .eq("id", orderId)
           .eq("restaurant_id", restaurantId)
@@ -3139,7 +3185,7 @@ const RestaurantOperations = ({
           [restaurantAddress, restaurantCity].filter(Boolean).join(", ") ||
           null,
         restaurantPhone,
-        orderNumber: addToOrderTarget.order_number,
+        orderNumber: addToOrderTarget.service_order_number,
         invoiceNumber: addToOrderTarget.invoice_number ?? null,
         customerName: addToOrderTarget.customer_name ?? "Pelanggan",
         serviceType: addToOrderTarget.service_type,
@@ -3170,8 +3216,8 @@ const RestaurantOperations = ({
     setNotice({
       message:
         operationalMode === "conventional"
-          ? `Tiket tambahan ${addToOrderTarget.order_number} berhasil dicetak.`
-          : `Item tambahan masuk ke ${addToOrderTarget.order_number} dan dikirim ke antrean dapur.`,
+          ? `Tiket tambahan ${addToOrderTarget.service_order_number} berhasil dicetak.`
+          : `Item tambahan masuk ke ${addToOrderTarget.service_order_number} dan dikirim ke antrean dapur.`,
       type: "success",
     });
   };
@@ -4679,7 +4725,10 @@ const RestaurantOperations = ({
               ) : null}
             </Box>
           </Box>
-          <DialogContent sx={{ p: { xs: 2, sm: 3 }, borderTop: 0 }}>
+          <DialogContent
+            sx={{ p: { xs: 2, sm: 3 }, borderTop: 0 }}
+            onKeyDown={(event) => submitOnEnter(event, () => void addConfiguredProduct())}
+          >
             <Stack spacing={2.1}>
               <Stack
                 direction="row"
@@ -5196,11 +5245,15 @@ const RestaurantOperations = ({
           ) : (
             <Stack spacing={0.75} sx={{ pt: 1.25 }}>
               {pagedOrders.map((order) => {
-                const outstanding = Math.max(
-                  0,
-                  Number(order.total_amount) - Number(order.paid_amount ?? 0),
-                );
-                const unpaid = outstanding > 0;
+                const paymentStatus = orderPaymentDisplay(order);
+                const tableLabel = order.table_id
+                  ? orderTableLabelsById[order.table_id] || order.table_name
+                  : order.table_name;
+                const primaryLabel = order.service_type === "dine_in"
+                  ? tableLabel
+                    ? `Meja ${tableLabel}`
+                    : "Dine In · tanpa meja"
+                  : order.customer_name?.trim() || "Pesanan takeaway";
                 const itemStatuses = itemProgressByOrder[order.id] ?? [];
                 const itemStatusByLabel = new Map<string, OrderItemProgress>();
                 itemStatuses.forEach((item) => {
@@ -5251,17 +5304,17 @@ const RestaurantOperations = ({
                       }}
                     >
                       <Stack
-                        direction={{ xs: "row", md: "row" }}
-                        spacing={{ xs: 0.75, md: 1 }}
+                        direction={{ xs: "column", md: "row" }}
+                        spacing={{ xs: 0.9, md: 1 }}
                         sx={{
                           justifyContent: "space-between",
-                          alignItems: { md: "center" },
+                          alignItems: { xs: "stretch", md: "center" },
                         }}
                       >
                         <Stack
                           direction="row"
                           spacing={1.1}
-                          sx={{ alignItems: "center", minWidth: 0 }}
+                          sx={{ alignItems: "flex-start", minWidth: 0 }}
                         >
                           <Avatar
                             variant="rounded"
@@ -5269,11 +5322,13 @@ const RestaurantOperations = ({
                               width: 34,
                               height: 34,
                               borderRadius: 1.75,
-                              bgcolor: "#FDF1E7",
-                              color: "#B45309",
+                              bgcolor: order.service_type === "dine_in" ? "#eaf5ef" : "#fff4e5",
+                              color: order.service_type === "dine_in" ? "#347653" : "#a64b0b",
                             }}
                           >
-                            <ReceiptLongOutlinedIcon fontSize="small" />
+                            {order.service_type === "dine_in"
+                              ? <RestaurantRoundedIcon fontSize="small" />
+                              : <ShoppingBagOutlinedIcon fontSize="small" />}
                           </Avatar>
                           <Box sx={{ minWidth: 0, flex: 1 }}>
                             <Stack
@@ -5282,10 +5337,31 @@ const RestaurantOperations = ({
                               sx={{ alignItems: "center", flexWrap: "wrap" }}
                             >
                               <Typography
-                                sx={{ fontWeight: 900, letterSpacing: ".01em" }}
+                                sx={{ fontWeight: 900, letterSpacing: ".01em", fontSize: { xs: 15, sm: 16 } }}
                               >
-                                {order.order_number}
+                                {primaryLabel}
                               </Typography>
+                              <Chip
+                                size="small"
+                                icon={order.service_type === "dine_in"
+                                  ? <RestaurantRoundedIcon sx={{ "&&": { fontSize: 14, color: "inherit" } }} />
+                                  : <ShoppingBagOutlinedIcon sx={{ "&&": { fontSize: 14, color: "inherit" } }} />}
+                                label={order.service_type === "dine_in" ? "Dine In" : "Takeaway"}
+                                sx={{
+                                  height: 22,
+                                  fontWeight: 800,
+                                  bgcolor: order.service_type === "dine_in" ? "#eaf5ef" : "#fff4e5",
+                                  color: order.service_type === "dine_in" ? "#347653" : "#a64b0b",
+                                  "& .MuiChip-icon": { ml: 0.75 },
+                                }}
+                              />
+                              <Chip
+                                size="small"
+                                variant="outlined"
+                                label={order.service_order_number}
+                                title={order.order_number}
+                                sx={{ height: 22, fontWeight: 750, borderColor: "#e7ddd2", color: "#6d5a4a", bgcolor: "#fffdfb" }}
+                              />
                               {(operationalMode === "modern" || order.order_status === "cancelled" || orderStatusDisplay(order).label === "Selesai") && (
                                 <Chip
                                   size="small"
@@ -5294,7 +5370,7 @@ const RestaurantOperations = ({
                                   sx={{ height: 23, fontWeight: 750 }}
                                 />
                               )}
-                              {operationalMode === "modern" &&
+                              {operationalMode === "modern" && order.order_status !== "cancelled" &&
                                 displayItemStatuses.map(([label, item]) => (
                                   <OrderItemStatusChip
                                     key={label}
@@ -5302,38 +5378,14 @@ const RestaurantOperations = ({
                                     kitchenStatus={item.kitchen_status}
                                   />
                                 ))}
-                              <Chip
-                                size="small"
-                                variant="outlined"
-                                label={`${order.order_source === "qr" ? "QR" : order.order_source === "waiter" ? "Waiter" : "Kasir"}${order.created_by_name ? ` - ${order.created_by_name}` : ""}`}
-                                sx={{
-                                  height: 23,
-                                  fontWeight: 750,
-                                  borderColor: "#e7ddd2",
-                                  color: "#6d5a4a",
-                                  bgcolor: "#fffdfb",
-                                  maxWidth: { xs: 190, sm: 270 },
-                                  "& .MuiChip-label": {
-                                    overflow: "hidden",
-                                    textOverflow: "ellipsis",
-                                  },
-                                }}
-                              />
                             </Stack>
                             <Typography
                               variant="body2"
                               color="text.secondary"
                               sx={{ mt: 0.35, fontSize: 13 }}
                             >
-                              {order.customer_name || "Pelanggan"} ·{" "}
-                              {order.service_type === "dine_in"
-                                ? `Dine In (${order.table_name ? `Meja ${order.table_name}` : "tanpa meja"})`
-                                : "Takeaway"}{" "}
-                              ·{" "}
-                              {new Date(order.created_at).toLocaleString(
-                                "id-ID",
-                                { dateStyle: "short", timeStyle: "short" },
-                              )}
+                              {new Date(order.created_at).toLocaleString("id-ID", { dateStyle: "short", timeStyle: "short" })}
+                              {order.created_by_name ? ` · ${order.order_source === "qr" ? "QR" : order.order_source === "waiter" ? "Waiter" : "Kasir"}: ${order.created_by_name}` : ""}
                             </Typography>
                           </Box>
                         </Stack>
@@ -5341,27 +5393,27 @@ const RestaurantOperations = ({
                           direction="row"
                           spacing={0.75}
                           sx={{
-                            justifyContent: "space-between",
-                            alignItems: { xs: "stretch", sm: "center" },
+                            justifyContent: { xs: "space-between", md: "flex-end" },
+                            alignItems: "center",
                             flexShrink: 0,
                           }}
                         >
                           <Stack
-                            direction={{ xs: "column", sm: "row" }}
+                            direction="row"
                             spacing={0.65}
                             sx={{
                               alignItems: "center",
                               justifyContent: "flex-end",
                             }}
                           >
-                            <Chip size="small" label={unpaid ? "Belum lunas" : "Lunas"} color={unpaid ? "error" : "success"} sx={{ fontWeight: 750, minWidth: 78, height: 21, "& .MuiChip-label": { px: 0.8 } }} />
+                            <Chip size="small" label={paymentStatus.label} color={paymentStatus.color} sx={{ fontWeight: 750, height: 22, "& .MuiChip-label": { px: 0.8 } }} />
                             <Box sx={{ textAlign: "right", minWidth: 112 }}>
                               <Typography
                                 variant="caption"
                                 color="text.secondary"
                                 sx={{ display: "block", lineHeight: 1.1 }}
                               >
-                                Grand Total
+                                Total
                               </Typography>
                               <Typography
                                 sx={{
@@ -5410,21 +5462,18 @@ const RestaurantOperations = ({
               <Typography variant="h5" sx={{ fontWeight: 850, fontSize: { xs: 19, sm: 22 }, lineHeight: 1.15 }}>
                 Detail pesanan
               </Typography>
-              {selectedOrder && <Typography variant="body2" color="text.secondary">{selectedOrder.order_number || "—"}{selectedOrder.invoice_number ? ` · ${selectedOrder.invoice_number}` : ""}</Typography>}
+              {selectedOrder && <Typography variant="body2" color="text.secondary">Pesanan {selectedOrder.service_order_number || "—"}{selectedOrder.invoice_number ? ` · Struk ${selectedOrder.invoice_number}` : ""}</Typography>}
               {selectedOrder && <Typography variant="caption" sx={{ display: "block", lineHeight: 1.25, color: "text.secondary" }}>{selectedOrder.customer_name || "Pelanggan"}{selectedOrder.service_type === "dine_in" && (selectedOrder.table_id ? orderTableLabelsById[selectedOrder.table_id] : selectedOrder.table_name) ? ` · ${selectedOrder.table_id ? orderTableLabelsById[selectedOrder.table_id] || selectedOrder.table_name : selectedOrder.table_name}` : ""}</Typography>}
             </Box>
             {selectedOrder && (
               <>
                 {(() => {
-                  const paidAmount = Number(selectedOrder.paid_amount ?? 0);
-                  const totalAmount = Number(selectedOrder.total_amount ?? 0);
-                  const isPaid = paidAmount >= totalAmount;
-                  const isPartiallyPaid = paidAmount > 0 && !isPaid;
+                  const paymentStatus = orderPaymentDisplay(selectedOrder);
                   return (
                     <Chip
                       size="small"
-                      label={isPaid ? "Lunas" : isPartiallyPaid ? "Belum lunas" : "Belum dibayar"}
-                      color={isPaid ? "success" : isPartiallyPaid ? "warning" : "error"}
+                      label={paymentStatus.label}
+                      color={paymentStatus.color}
                       sx={{ height: 24, fontWeight: 750 }}
                     />
                   );
@@ -5470,18 +5519,28 @@ const RestaurantOperations = ({
               alignItems: "start",
             }}
           >
-            {selectedOrder && (Boolean(selectedOrder.cancellation_reason) || Number(selectedOrder.paid_amount ?? 0) >= Number(selectedOrder.total_amount ?? 0)) && (
+            {selectedOrder && (selectedOrder.order_status === "cancelled" || (Number(selectedOrder.paid_amount ?? 0) > 0 && Number(selectedOrder.paid_amount ?? 0) >= Number(selectedOrder.total_amount ?? 0))) && (
               <Box sx={{ order: 1, gridColumn: "1 / -1", display: "grid", gap: 1 }}>
-                {selectedOrder?.cancellation_reason && (
+                {selectedOrder.order_status === "cancelled" && (
                   <Alert severity="error" sx={{ borderRadius: 2 }}>
-                    Dibatalkan · {selectedOrder.cancellation_reason}
+                    {selectedOrder.cancellation_reason
+                      ? `Pesanan dibatalkan · ${selectedOrder.cancellation_reason}`
+                      : "Pesanan dibatalkan."}
                   </Alert>
                 )}
-                {selectedOrder && Number(selectedOrder.paid_amount ?? 0) >= Number(selectedOrder.total_amount ?? 0) && (
+                {selectedOrder.order_status === "cancelled" && Number(selectedOrder.paid_amount ?? 0) > 0 ? (
+                  <Alert severity="warning" sx={{ borderRadius: 2 }}>
+                    Ada pembayaran tercatat pada pesanan yang dibatalkan. Periksa rincian pembayaran untuk tindak lanjut.
+                  </Alert>
+                ) : selectedOrder.order_status === "cancelled" ? (
+                  <Alert severity="info" sx={{ borderRadius: 2 }}>
+                    Pesanan dibatalkan sebelum pembayaran; tidak ada tagihan yang perlu ditagih.
+                  </Alert>
+                ) : selectedOrder && Number(selectedOrder.paid_amount ?? 0) > 0 && Number(selectedOrder.paid_amount ?? 0) >= Number(selectedOrder.total_amount ?? 0) ? (
                   <Alert severity="success" sx={{ borderRadius: 2 }}>
                     Pembayaran sudah lunas.
                   </Alert>
-                )}
+                ) : null}
               </Box>
             )}
             <Box sx={{ order: 1, gridColumn: 1 }}>
@@ -5603,7 +5662,7 @@ const RestaurantOperations = ({
                                 </Typography>
                               )}
                             </Box>
-                            {selectedOrder && operationalMode === "modern" && (
+                            {selectedOrder && operationalMode === "modern" && selectedOrder.order_status !== "cancelled" && (
                               <Box sx={{ flexShrink: 0, alignSelf: "center" }}>
                                 <OrderItemStatusChip
                                   order={selectedOrder}
@@ -5721,7 +5780,7 @@ const RestaurantOperations = ({
                       alignItems: "flex-start",
                     }}
                   >
-                    <Typography color="text.secondary">Nomor order</Typography>
+                    <Typography color="text.secondary">Nomor pesanan</Typography>
                     <Typography
                       sx={{
                         fontWeight: 750,
@@ -5729,6 +5788,16 @@ const RestaurantOperations = ({
                         overflowWrap: "anywhere",
                       }}
                     >
+                      {selectedOrder?.service_order_number || "—"}
+                    </Typography>
+                  </Stack>
+                  <Stack
+                    direction="row"
+                    spacing={2}
+                    sx={{ justifyContent: "space-between", alignItems: "flex-start" }}
+                  >
+                    <Typography color="text.secondary">Referensi internal</Typography>
+                    <Typography sx={{ fontWeight: 650, textAlign: "right", overflowWrap: "anywhere", color: "text.secondary" }}>
                       {selectedOrder?.order_number || "—"}
                     </Typography>
                   </Stack>
@@ -5798,29 +5867,27 @@ const RestaurantOperations = ({
                       alignItems: "flex-start",
                     }}
                   >
-                    <Typography color="text.secondary">
-                      {selectedOrder?.order_status === "cancelled" ? "Pembatalan" : "Pembayaran"}
-                    </Typography>
+                    <Typography color="text.secondary">Status pembayaran</Typography>
                     <Typography sx={{ fontWeight: 750, textAlign: "right" }}>
-                      {selectedOrder?.order_status === "cancelled"
-                        ? selectedOrder.cancelled_at
-                          ? new Intl.DateTimeFormat("id-ID", {
-                              dateStyle: "medium",
-                              timeStyle: "short",
-                            }).format(new Date(selectedOrder.cancelled_at))
-                          : "Dibatalkan"
-                        : selectedOrder &&
-                      Number(selectedOrder.paid_amount ?? 0) >=
-                        Number(selectedOrder.total_amount)
-                        ? selectedOrder.paid_at
-                          ? new Intl.DateTimeFormat("id-ID", {
-                              dateStyle: "medium",
-                              timeStyle: "short",
-                            }).format(new Date(selectedOrder.paid_at))
-                          : "Lunas"
-                        : "Belum lunas"}
+                      {selectedOrder ? orderPaymentDisplay(selectedOrder).label : "—"}
                     </Typography>
                   </Stack>
+                  {selectedOrder?.order_status === "cancelled" && selectedOrder.cancelled_at && (
+                    <Stack direction="row" spacing={2} sx={{ justifyContent: "space-between", alignItems: "flex-start" }}>
+                      <Typography color="text.secondary">Dibatalkan pada</Typography>
+                      <Typography sx={{ fontWeight: 750, textAlign: "right" }}>
+                        {new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short" }).format(new Date(selectedOrder.cancelled_at))}
+                      </Typography>
+                    </Stack>
+                  )}
+                  {selectedOrder?.order_status !== "cancelled" && Number(selectedOrder?.paid_amount ?? 0) > 0 && selectedOrder?.paid_at && (
+                    <Stack direction="row" spacing={2} sx={{ justifyContent: "space-between", alignItems: "flex-start" }}>
+                      <Typography color="text.secondary">Pembayaran terakhir</Typography>
+                      <Typography sx={{ fontWeight: 750, textAlign: "right" }}>
+                        {new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short" }).format(new Date(selectedOrder.paid_at))}
+                      </Typography>
+                    </Stack>
+                  )}
                 </Stack>
                 </Card>
               </Box>
@@ -6085,7 +6152,7 @@ const RestaurantOperations = ({
           <Stack
             direction="row"
             spacing={1}
-            sx={{ width: "100%", alignItems: "stretch", minWidth: 0 }}
+            sx={{ width: "100%", alignItems: "stretch", minWidth: 0, flexWrap: "wrap" }}
           >
             {operationalMode === "modern" &&
               selectedOrder &&
@@ -6137,9 +6204,20 @@ const RestaurantOperations = ({
                 startIcon={<PrintOutlinedIcon />}
                 onClick={printSelectedOrder}
                 disabled={!receiptSettingsLoaded || orderDetailsLoading || !orderItems.length}
-                sx={{ width: { xs: 112, sm: 136 }, flexShrink: 0, minHeight: 54, borderRadius: 2.25, borderColor: "#E8E3DD", color: "#1F2937" }}
+                sx={{ flex: "1 1 96px", minWidth: 96, minHeight: 54, borderRadius: 2.25, borderColor: "#E8E3DD", color: "#1F2937" }}
               >
-                Print
+                Cetak struk
+              </Button>
+            )}
+            {selectedOrder && selectedOrder.order_status !== "cancelled" && (
+              <Button
+                variant="outlined"
+                startIcon={<PrintOutlinedIcon />}
+                onClick={printSelectedKitchenTicket}
+                disabled={orderDetailsLoading || !orderItems.length}
+                sx={{ flex: "1 1 96px", minWidth: 96, minHeight: 54, borderRadius: 2.25, borderColor: "#B8D9C9", color: "#28704D", "&:hover": { borderColor: "#28704D", bgcolor: "#F2FAF5" } }}
+              >
+                Cetak tiket dapur
               </Button>
             )}
             {selectedOrder &&
@@ -6187,7 +6265,7 @@ const RestaurantOperations = ({
                   direction="row"
                   sx={{ justifyContent: "space-between", gap: 2 }}
                 >
-                  <Typography color="text.secondary">Nomor order</Typography>
+                  <Typography color="text.secondary">Nomor pesanan</Typography>
                   <Typography
                     sx={{
                       fontWeight: 750,
@@ -6195,7 +6273,7 @@ const RestaurantOperations = ({
                       overflowWrap: "anywhere",
                     }}
                   >
-                    {selectedOrder?.order_number ?? "—"}
+                    {selectedOrder?.service_order_number ?? "—"}
                   </Typography>
                 </Stack>
                 <Stack
@@ -6352,7 +6430,7 @@ const RestaurantOperations = ({
             fontWeight: 900,
           }}
         >
-          Tambah menu · {addToOrderTarget?.order_number}
+          Tambah menu · {addToOrderTarget?.service_order_number}
         </DialogTitle>
         <DialogContent
           sx={{
@@ -7378,7 +7456,7 @@ const RestaurantOperations = ({
                 Number(cancelTarget?.paid_amount ?? 0) > 0 ? "warning" : "info"
               }
             >
-              {cancelTarget?.order_number} akan ditandai dibatalkan. Invoice dan
+              Pesanan {cancelTarget?.service_order_number} akan ditandai dibatalkan. Invoice dan
               riwayat pembayaran tetap tersimpan.
             </Alert>
             <FormControl fullWidth required>

@@ -50,6 +50,7 @@ import MenuInventorySettings from "./MenuInventorySettings";
 import { useListPagination } from "../common/useListPagination";
 import { generateSkuPrefix, makeMenuSku, nextVariantSku } from "../../lib/sku";
 import FeedbackSnackbar from "../common/FeedbackSnackbar";
+import { submitOnEnter } from "../common/submitOnEnter";
 
 interface MenuCategory {
   id: string;
@@ -501,7 +502,18 @@ const MenuItems = ({ restaurantId }: MenuItemsProps) => {
           {editingItem && <Box sx={{ mt: 1 }}><RestaurantTabs value={editorSection} onChange={setEditorSection} ariaLabel="Bagian edit produk" tabs={[{ value: "edit", label: "Edit Menu" }, { value: "variant", label: "Varian" }, { value: "addon", label: "Add-on" }, { value: "recipe", label: "Resep" }, { value: "packaging", label: "Kemasan" }, { value: "hpp", label: "Estimasi HPP" }]} /></Box>}
         </DialogTitle>
 
-        <DialogContent sx={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
+        <DialogContent
+          sx={{ flex: 1, minHeight: 0, overflowY: "auto" }}
+          onKeyDown={(event) => {
+            if ((!editingItem && creationStep !== 0 && creationStep !== 5) || (editingItem && editorSection !== "edit")) return;
+            submitOnEnter(event, () => {
+              if (saving) return;
+              if (editingItem) void handleSave();
+              else if (creationStep === 0) goToVariantStep();
+              else void handleSave();
+            });
+          }}
+        >
           {!editingItem && <Stepper activeStep={creationStep} sx={{ pt: 1, pb: 2 }}>{["Data menu", "Varian", "Add-on", "Resep", "Kemasan", "Estimasi HPP"].map((label) => <Step key={label}><StepLabel>{label}</StepLabel></Step>)}</Stepper>}
           <Box sx={{ display: "grid", gridTemplateColumns: "1fr", gap: 2.5, pt: 1 }}>
           {(editingItem ? editorSection === "edit" : creationStep === 0) && <Stack spacing={2}>

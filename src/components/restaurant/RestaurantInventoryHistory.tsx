@@ -6,9 +6,9 @@ import FeedbackSnackbar from "../common/FeedbackSnackbar";
 
 type UsageRow = { id: string; order_item_id: string; inventory_item_id: string | null; name: string; quantity_per_order: number; unit_cost: number; component_type: string; created_at: string; unit_symbol?: string };
 type OrderItem = { id: string; order_id: string; menu_item_name: string; quantity: number };
-type Order = { id: string; order_number: string; order_status: string; service_type: string; created_at: string; confirmed_at: string | null };
+type Order = { id: string; order_number: string; service_order_number: string; order_status: string; service_type: string; created_at: string; confirmed_at: string | null };
 type OrderOption = { order_item_id: string; name: string; quantity: number };
-type StockMovement = { id: string; inventory_item_id: string; movement_type: string; quantity_change: number; unit_cost: number; total_cost: number; reference_type: string | null; reference_id: string | null; notes: string | null; created_at: string; item_name: string; unit_symbol: string; order_number: string };
+type StockMovement = { id: string; inventory_item_id: string; movement_type: string; quantity_change: number; unit_cost: number; total_cost: number; reference_type: string | null; reference_id: string | null; notes: string | null; created_at: string; item_name: string; unit_symbol: string; order_number: string; service_order_number: string };
 
 const money = (value: number) => new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(value);
 const quantityFormat = (value: number) => value.toLocaleString("id-ID", { maximumFractionDigits: 4 });
@@ -23,7 +23,7 @@ const movementSource = (row: StockMovement) => {
                 : row.movement_type === "waste" ? "Stok terbuang"
                   : row.movement_type === "transfer_in" || row.movement_type === "transfer_out" ? "Transfer stok"
                     : "Penyesuaian stok";
-  return row.order_number ? `${source} · ${row.order_number}` : source;
+  return row.service_order_number || row.order_number ? `${source} · ${row.service_order_number || row.order_number}` : source;
 };
 
 const RestaurantInventoryHistory = ({ restaurantId }: { restaurantId: string }) => {
@@ -44,7 +44,7 @@ const RestaurantInventoryHistory = ({ restaurantId }: { restaurantId: string }) 
         supabase.from("inventory_stock_movements").select("id, inventory_item_id, movement_type, quantity_change, unit_cost, total_cost, reference_type, reference_id, notes, created_at").eq("restaurant_id", restaurantId).order("created_at", { ascending: false }).limit(1000),
       ]);
       if (recipes.error || packaging.error || movementResult.error) { if (alive) { setError(recipes.error?.message ?? packaging.error?.message ?? movementResult.error?.message ?? "Gagal memuat histori inventori."); setLoading(false); } return; }
-      const movementData = (movementResult.data ?? []) as Array<Omit<StockMovement, "item_name" | "unit_symbol" | "order_number">>;
+      const movementData = (movementResult.data ?? []) as Array<Omit<StockMovement, "item_name" | "unit_symbol" | "order_number" | "service_order_number">>;
       const usageRows: UsageRow[] = [
         ...((recipes.data ?? []).map((row) => ({ id: row.id, order_item_id: row.order_item_id, inventory_item_id: row.inventory_item_id, name: row.inventory_item_name, quantity_per_order: Number(row.quantity_per_order), unit_cost: Number(row.unit_cost), component_type: "Stok resep" as const, created_at: row.created_at }))),
         ...((packaging.data ?? []).map((row) => ({ id: row.id, order_item_id: row.order_item_id, inventory_item_id: row.inventory_item_id, name: row.packaging_name, quantity_per_order: Number(row.quantity), unit_cost: Number(row.unit_cost), component_type: "Kemasan" as const, created_at: row.created_at }))),
@@ -59,18 +59,18 @@ const RestaurantInventoryHistory = ({ restaurantId }: { restaurantId: string }) 
       if (unitsResult.error) { if (alive) { setError(unitsResult.error.message); setLoading(false); } return; }
       const unitByInventory = new Map((inventoryResult.data ?? []).map((row) => [row.id, (unitsResult.data ?? []).find((unit) => unit.id === row.stock_unit_id)?.symbol ?? ""]));
       const movementOrderIds = [...new Set(movementData.filter((row) => row.reference_type === "order" || row.reference_type === "order_cancellation").map((row) => row.reference_id).filter((id): id is string => Boolean(id)))];
-      const movementOrdersResult = movementOrderIds.length ? await supabase.from("orders").select("id,order_number").in("id", movementOrderIds) : { data: [], error: null };
+      const movementOrdersResult = movementOrderIds.length ? await supabase.from("orders").select("id,order_number,service_order_number").in("id", movementOrderIds) : { data: [], error: null };
       if (movementOrdersResult.error) { if (alive) { setError(movementOrdersResult.error.message); setLoading(false); } return; }
-      const movementOrderById = new Map((movementOrdersResult.data ?? []).map((order) => [order.id, order.order_number]));
+      const movementOrderById = new Map((movementOrdersResult.data ?? []).map((order) => [order.id, order]));
       const inventoryById = new Map((inventoryResult.data ?? []).map((item) => [item.id, item]));
-      const enrichedMovements: StockMovement[] = movementData.map((row) => ({ ...row, quantity_change: Number(row.quantity_change), unit_cost: Number(row.unit_cost), total_cost: Number(row.total_cost), item_name: inventoryById.get(row.inventory_item_id)?.name ?? "Item inventori", unit_symbol: unitByInventory.get(row.inventory_item_id) ?? "", order_number: row.reference_id ? movementOrderById.get(row.reference_id) ?? "" : "" }));
+      const enrichedMovements: StockMovement[] = movementData.map((row) => { const order = row.reference_id ? movementOrderById.get(row.reference_id) : undefined; return { ...row, quantity_change: Number(row.quantity_change), unit_cost: Number(row.unit_cost), total_cost: Number(row.total_cost), item_name: inventoryById.get(row.inventory_item_id)?.name ?? "Item inventori", unit_symbol: unitByInventory.get(row.inventory_item_id) ?? "", order_number: order?.order_number ?? "", service_order_number: order?.service_order_number ?? "" }; });
       if (!itemIds.length) { if (alive) { setRows([]); setMovements(enrichedMovements); setLoading(false); } return; }
       const itemsResult = await supabase.from("order_items").select("id, order_id, menu_item_name, quantity").in("id", itemIds);
       if (itemsResult.error) { if (alive) { setError(itemsResult.error.message); setLoading(false); } return; }
       const itemRows = (itemsResult.data ?? []) as OrderItem[];
       const orderIds = [...new Set(itemRows.map((row) => row.order_id))];
       const [ordersResult, variantsResult, addonsResult] = await Promise.all([
-        supabase.from("orders").select("id, order_number, order_status, service_type, created_at, confirmed_at").in("id", orderIds).not("confirmed_at", "is", null),
+        supabase.from("orders").select("id, order_number, service_order_number, order_status, service_type, created_at, confirmed_at").in("id", orderIds).not("confirmed_at", "is", null),
         supabase.from("order_item_variants").select("order_item_id, variant_name, quantity").in("order_item_id", itemIds),
         supabase.from("order_item_addons").select("order_item_id, addon_name, quantity").in("order_item_id", itemIds),
       ]);
@@ -92,8 +92,8 @@ const RestaurantInventoryHistory = ({ restaurantId }: { restaurantId: string }) 
     return () => { alive = false; };
   }, [restaurantId]);
 
-  const visibleRows = useMemo(() => rows.filter(({ order }) => order.order_number.toLowerCase().includes(search.trim().toLowerCase())), [rows, search]);
-  const visibleMovements = useMemo(() => movements.filter((row) => `${row.order_number} ${row.notes ?? ""} ${row.item_name} ${movementSource(row)}`.toLowerCase().includes(search.trim().toLowerCase())), [movements, search]);
+  const visibleRows = useMemo(() => rows.filter(({ order }) => `${order.service_order_number} ${order.order_number}`.toLowerCase().includes(search.trim().toLowerCase())), [rows, search]);
+  const visibleMovements = useMemo(() => movements.filter((row) => `${row.service_order_number} ${row.order_number} ${row.notes ?? ""} ${row.item_name} ${movementSource({ ...row, order_number: row.service_order_number || row.order_number })}`.toLowerCase().includes(search.trim().toLowerCase())), [movements, search]);
   const { pageItems, controls: pagination } = useListPagination(visibleRows);
   const { pageItems: movementPageItems, controls: movementPagination } = useListPagination(visibleMovements);
   return <Card elevation={0} sx={{ border: "1px solid #e5ebf2", borderRadius: 3, overflow: "hidden" }}><CardContent sx={{ p: { xs: 1.75, sm: 2.5 } }}>
@@ -118,7 +118,7 @@ const RestaurantInventoryHistory = ({ restaurantId }: { restaurantId: string }) 
       const quantity = Number(usage.quantity_per_order) * Number(item.quantity);
       const unitSymbol = usage.unit_symbol ?? "";
       const quantityLabel = `${quantityFormat(quantity)}${unitSymbol ? ` ${unitSymbol}` : ""}`;
-      return <TableRow key={`${usage.component_type}-${usage.id}`} hover><TableCell sx={{ whiteSpace: "nowrap" }}>{new Date(order.confirmed_at ?? order.created_at).toLocaleString("id-ID")}</TableCell><TableCell sx={{ fontWeight: 800, color: "#8f410d", whiteSpace: "nowrap" }}>{order.order_number}</TableCell><TableCell><Typography variant="body2" sx={{ fontWeight: 750 }}>{item.menu_item_name}</Typography><Typography variant="caption" color="text.secondary">{Number(item.quantity).toLocaleString("id-ID")} porsi</Typography></TableCell><TableCell sx={{ maxWidth: 190 }}>{selectedOptions}</TableCell><TableCell><Chip size="small" label={usage.component_type} variant="outlined" sx={{ fontWeight: 650 }} /></TableCell><TableCell sx={{ fontWeight: 700 }}>{usage.name}</TableCell><TableCell align="right" sx={{ whiteSpace: "nowrap", fontWeight: 750 }}>{quantityLabel}</TableCell><TableCell align="right" sx={{ whiteSpace: "nowrap", fontWeight: 800 }}>{money(quantity * Number(usage.unit_cost))}</TableCell></TableRow>;
+      return <TableRow key={`${usage.component_type}-${usage.id}`} hover><TableCell sx={{ whiteSpace: "nowrap" }}>{new Date(order.confirmed_at ?? order.created_at).toLocaleString("id-ID")}</TableCell><TableCell sx={{ fontWeight: 800, color: "#8f410d", whiteSpace: "nowrap" }} title={order.order_number}>{order.service_order_number}</TableCell><TableCell><Typography variant="body2" sx={{ fontWeight: 750 }}>{item.menu_item_name}</Typography><Typography variant="caption" color="text.secondary">{Number(item.quantity).toLocaleString("id-ID")} porsi</Typography></TableCell><TableCell sx={{ maxWidth: 190 }}>{selectedOptions}</TableCell><TableCell><Chip size="small" label={usage.component_type} variant="outlined" sx={{ fontWeight: 650 }} /></TableCell><TableCell sx={{ fontWeight: 700 }}>{usage.name}</TableCell><TableCell align="right" sx={{ whiteSpace: "nowrap", fontWeight: 750 }}>{quantityLabel}</TableCell><TableCell align="right" sx={{ whiteSpace: "nowrap", fontWeight: 800 }}>{money(quantity * Number(usage.unit_cost))}</TableCell></TableRow>;
     })}</TableBody></Table></TableContainer>}{pagination}
     <Stack direction="row" sx={{ mt: 1.5, justifyContent: "space-between" }}><Typography variant="caption" color="text.secondary">Menampilkan hingga 1.000 komponen terbaru.</Typography><Typography variant="caption" color="text.secondary">{visibleRows.length.toLocaleString("id-ID")} baris</Typography></Stack>
     </Box>}

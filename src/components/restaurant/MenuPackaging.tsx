@@ -5,6 +5,7 @@ import CurrencyTextField from "../common/CurrencyTextField";
 import RestaurantTabs from "./RestaurantTabs";
 import { supabase } from "../../lib/supabase";
 import FeedbackSnackbar from "../common/FeedbackSnackbar";
+import { submitOnEnter } from "../common/submitOnEnter";
 
 type Category = { id: string; name: string };
 type StockItem = { id: string; name: string; stock_unit_id: string };
@@ -66,7 +67,7 @@ export default function MenuPackaging({ restaurantId }: { restaurantId: string }
   const update = (index: number, changes: Partial<Row>) => setRows((current) => current.map((row, i) => i === index ? { ...row, ...changes } : row));
   const unitById = new Map(units.map((u) => [u.id, u.symbol]));
 
-  return <Stack spacing={2}>
+  return <Stack spacing={2} onKeyDown={(event) => submitOnEnter(event, () => { if (!saving && !loading && categoryId) void save(); })}>
     <FeedbackSnackbar open={Boolean(message)} severity={message?.error ? "error" : "success"} message={message?.text} onClose={() => setMessage(null)} />
     <Paper elevation={0} sx={{ display: "flex", alignItems: "center", gap: 1.5, p: { xs: 1.75, sm: 2.25 }, border: "1px solid #eee7df", borderRadius: 3, background: "linear-gradient(115deg,#fffaf3 0%,#f4e4d2 100%)", flexWrap: { xs: "wrap", sm: "nowrap" } }}>
       <Avatar sx={{ width: 48, height: 48, bgcolor: "#f8e8d7", color: "#a64b0b" }}><Inventory2Outlined /></Avatar>

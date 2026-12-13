@@ -29,6 +29,7 @@ import { Add, CategoryRounded, CheckCircleRounded, DeleteOutlined, EditOutlined 
 
 import { supabase } from "../../lib/supabase";
 import { useListPagination } from "../common/useListPagination";
+import { submitOnEnter } from "../common/submitOnEnter";
 
 interface MenuCategory {
   id: string;
@@ -208,7 +209,7 @@ const MenuCategories = ({ restaurantId }: MenuCategoriesProps) => {
           <Stack direction="row" spacing={1.25} sx={{ alignItems: "center" }}><Avatar variant="rounded" sx={{ bgcolor: "#f8e8d7", color: "#a64b0b", borderRadius: 2 }}><CategoryRounded /></Avatar><Box><Typography component="div" variant="h6" sx={{ fontWeight: 900 }}>{editingCategory ? "Edit Kategori" : "Tambah Kategori"}</Typography><Typography variant="body2" color="text.secondary">Kelompokkan produk agar mudah ditemukan di kasir.</Typography></Box></Stack>
         </DialogTitle>
 
-        <DialogContent>
+        <DialogContent onKeyDown={(event) => submitOnEnter(event, () => { if (!saving) void handleSave(); })}>
           <Stack spacing={2} sx={{ pt: 2.25 }}>
             <TextField
               label="Nama Kategori"

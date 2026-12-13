@@ -28,6 +28,7 @@ import { supabase } from "../../lib/supabase";
 import FeedbackSnackbar from "../common/FeedbackSnackbar";
 import CurrencyTextField from "../common/CurrencyTextField";
 import { nextVariantSku } from "../../lib/sku";
+import { submitOnEnter } from "../common/submitOnEnter";
 
 interface MenuVariantProduct {
   id: string;
@@ -464,7 +465,7 @@ const MenuVariants = ({
           {editingVariant ? "Edit Varian" : "Tambah Varian"}
         </DialogTitle>
 
-        <DialogContent>
+        <DialogContent onKeyDown={(event) => submitOnEnter(event, () => { if (!saving) void handleSave(); })}>
           <Stack spacing={2} sx={{ pt: 1 }}>
             <TextField
               label="Nama Varian"

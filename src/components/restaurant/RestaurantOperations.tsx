@@ -59,6 +59,7 @@ import { useAuth } from "../../contexts/AuthContext";
 import { useListPagination } from "../common/useListPagination";
 import FeedbackSnackbar from "../common/FeedbackSnackbar";
 import { submitOnEnter } from "../common/submitOnEnter";
+import { sortDiningTables, type TableSortMode } from "../../lib/diningTableSort";
 import {
   getOfflineOrders,
   isOfflineNetworkError,
@@ -118,7 +119,7 @@ type AddonGroup = {
   max_selections: number;
   options: AddonOption[];
 };
-type DiningTable = { id: string; table_name: string; area_name: string | null };
+type DiningTable = { id: string; table_name: string; area_name: string | null; created_at?: string | null };
 type TaxConfig = {
   id: string;
   name: string;
@@ -145,6 +146,7 @@ type PosCatalogSnapshot = {
     rounding_increment: number | null;
     enabled_payment_methods: string[] | null;
     cash_received_suggestions: number[] | null;
+    table_sort_mode?: TableSortMode | null;
   } | null;
   tax: TaxConfig | null;
   charge: ChargeConfig | null;
@@ -1121,7 +1123,7 @@ const RestaurantOperations = ({
       setProducts(snapshot.products);
       setTakeawayPackaging(snapshot.packaging);
       setCategories(snapshot.categories);
-      setTables(snapshot.tables);
+      setTables(sortDiningTables(snapshot.tables, snapshot.settings?.table_sort_mode ?? "name"));
       setRequireTable(Boolean(snapshot.settings?.require_table_for_dine_in));
       setRoundingIncrement(Number(snapshot.settings?.rounding_increment ?? 1));
       if (Array.isArray(snapshot.settings?.enabled_payment_methods)) {
@@ -1181,13 +1183,13 @@ const RestaurantOperations = ({
           .order("sort_order", { ascending: true }),
         supabase
           .from("restaurant_tables")
-          .select("id, table_name, area_name")
+          .select("id, table_name, area_name, created_at")
           .eq("restaurant_id", restaurantId)
           .eq("is_active", true)
           .order("sort_order", { ascending: true }),
         supabase
           .from("restaurant_settings")
-          .select("require_table_for_dine_in, rounding_increment, enabled_payment_methods, cash_received_suggestions")
+          .select("require_table_for_dine_in, rounding_increment, enabled_payment_methods, cash_received_suggestions, table_sort_mode")
           .eq("restaurant_id", restaurantId)
           .maybeSingle(),
         supabase
@@ -1237,7 +1239,8 @@ const RestaurantOperations = ({
       }
       setCategories(categoryResult.data ?? []);
       setTakeawayPackaging((packagingResult.data ?? []) as TakeawayPackaging[]);
-      setTables(tablesResult.data ?? []);
+      const sortedTables = sortDiningTables(tablesResult.data ?? [], settingsResult.data?.table_sort_mode ?? "name");
+      setTables(sortedTables);
       {
         setRequireTable(
           Boolean(settingsResult.data?.require_table_for_dine_in),
@@ -1257,7 +1260,7 @@ const RestaurantOperations = ({
           products: (productResult.data ?? []).filter((item) => item.is_active),
           packaging: (packagingResult.data ?? []) as TakeawayPackaging[],
           categories: categoryResult.data ?? [],
-          tables: tablesResult.data ?? [],
+          tables: sortedTables,
           settings: settingsResult.data,
           tax: taxResult.data,
           charge: chargeResult.data,

@@ -429,6 +429,17 @@ const PrintTicketView = ({ ticket }: { ticket: PrintTicket }) => (
           key={`${line.name}-${index}`}
           sx={{ mb: 0.9, breakInside: "avoid" }}
         >
+          {(() => {
+            const variants = line.details
+              .filter((detail) => detail.startsWith("Varian: "))
+              .map((detail) => detail.slice("Varian: ".length));
+            const displayName = variants.length
+              ? `${line.name} - ${variants.join(", ")}`
+              : line.name;
+            const visibleDetails = line.details.filter(
+              (detail) => !detail.startsWith("Varian: "),
+            );
+            return <>
           <Stack
             direction="row"
             sx={{
@@ -440,7 +451,7 @@ const PrintTicketView = ({ ticket }: { ticket: PrintTicket }) => (
             <Typography
               sx={{ fontFamily: "inherit", fontWeight: 750, flex: 1 }}
             >
-              {line.quantity} × {line.name}
+              {line.quantity} × {displayName}
             </Typography>
             {ticket.kind === "bill" && line.lineTotal != null && (
               <Typography
@@ -454,10 +465,10 @@ const PrintTicketView = ({ ticket }: { ticket: PrintTicket }) => (
               </Typography>
             )}
           </Stack>
-          {line.details.map((detail, detailIndex) => (
+          {visibleDetails.map((detail, detailIndex) => (
             <Typography
               key={`${detail}-${detailIndex}`}
-              sx={{ pl: 1, fontFamily: "inherit", fontSize: 10 }}
+              sx={{ pl: 1, fontFamily: "inherit", fontSize: ticket.kind === "kitchen" && detail.startsWith("Add-on: ") ? 14 : 10, fontWeight: ticket.kind === "kitchen" && detail.startsWith("Add-on: ") ? 900 : 400, lineHeight: ticket.kind === "kitchen" && detail.startsWith("Add-on: ") ? 1.25 : 1.35 }}
             >
               - {detail}
             </Typography>
@@ -467,6 +478,8 @@ const PrintTicketView = ({ ticket }: { ticket: PrintTicket }) => (
               Catatan: {line.notes}
             </Typography>
           )}
+            </>;
+          })()}
         </Box>
       ))}
       {ticket.notes && (
